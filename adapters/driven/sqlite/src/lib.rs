@@ -7,14 +7,14 @@ use std::{
 };
 
 use domain::{
-    Attempt, Cost, NewAttempt, PictureName, Scene, Session, Sheet, Slug, Story, Subject,
-    SubjectKind,
+    Attempt, Cost, NewAttempt, PictureName, RemovedScene, Scene, SceneId, Session, Sheet, Slug,
+    Story, Subject, SubjectKind,
 };
 use ports::driven::{Library, PortError, PortResult};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 /// Applied in order. Never edit one that has shipped: add the next.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql")];
+const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("scene_ids.sql")];
 
 pub struct SqliteLibrary(Mutex<Connection>);
 
@@ -67,6 +67,10 @@ fn slug(row: &Row<'_>, column: &str) -> rusqlite::Result<Slug> {
     Slug::parse(&row.get::<_, String>(column)?).map_err(invalid)
 }
 
+fn scene_id(row: &Row<'_>, column: &str) -> rusqlite::Result<SceneId> {
+    SceneId::parse(&row.get::<_, String>(column)?).map_err(invalid)
+}
+
 fn file(row: &Row<'_>) -> rusqlite::Result<PictureName> {
     PictureName::parse(&row.get::<_, String>("file")?).map_err(invalid)
 }
@@ -95,7 +99,7 @@ fn subject(row: &Row<'_>) -> rusqlite::Result<Subject> {
 
 fn attempt(row: &Row<'_>) -> rusqlite::Result<Attempt> {
     Ok(Attempt {
-        scene: row.get("scene")?,
+        scene: scene_id(row, "scene")?,
         number: row.get("number")?,
         file: file(row)?,
         model: row.get("model")?,
@@ -163,7 +167,12 @@ impl Library for SqliteLibrary {
         load(&self.db()).map_err(failed)
     }
 
-    fn save_session(&self, story: &Slug, session: &Session) -> PortResult<()> {
+    fn save_session(
+        &self,
+        story: &Slug,
+        session: &Session,
+        renamed: &[(SceneId, SceneId)],
+    ) -> PortResult<()> {
         let save = |db: &mut Connection| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let key = params![story.as_str(), session.number];
@@ -172,18 +181,43 @@ impl Library for SqliteLibrary {
                 key,
             )?;
             tx.execute("DELETE FROM scene WHERE story = ?1 AND session = ?2", key)?;
-            for (position, s) in (0_u32..).zip(&session.scenes) {
+            tx.execute(
+                "DELETE FROM removed_scene WHERE story = ?1 AND session = ?2",
+                key,
+            )?;
+            for (from, to) in renamed {
                 tx.execute(
-                    "INSERT INTO scene (story, session, number, position, moment, cue, page)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    "UPDATE attempt SET scene = ?4
+                     WHERE story = ?1 AND session = ?2 AND scene = ?3",
+                    params![story.as_str(), session.number, from.as_str(), to.as_str()],
+                )?;
+            }
+            for s in &session.removed {
+                tx.execute(
+                    "INSERT INTO removed_scene (story, session, id, moment, cue)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
                     params![
                         story.as_str(),
                         session.number,
+                        s.id.as_str(),
+                        s.moment,
+                        s.cue
+                    ],
+                )?;
+            }
+            for s in &session.scenes {
+                tx.execute(
+                    "INSERT INTO scene (story, session, id, number, moment, cue, page, text)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![
+                        story.as_str(),
+                        session.number,
+                        s.id.as_str(),
                         s.number,
-                        position,
                         s.moment,
                         s.cue,
-                        s.page
+                        s.page,
+                        s.text
                     ],
                 )?;
                 for (place, subject) in (0_u32..).zip(&s.subjects) {
@@ -193,7 +227,7 @@ impl Library for SqliteLibrary {
                         params![
                             story.as_str(),
                             session.number,
-                            s.number,
+                            s.id.as_str(),
                             place,
                             subject.as_str()
                         ],
@@ -215,14 +249,16 @@ impl Library for SqliteLibrary {
                 return Ok(None);
             }
             let mut scenes = db
-                .prepare("SELECT * FROM scene WHERE story = ?1 AND session = ?2 ORDER BY position")?
+                .prepare("SELECT * FROM scene WHERE story = ?1 AND session = ?2 ORDER BY number")?
                 .query_map(key, |r| {
                     Ok(Scene {
+                        id: scene_id(r, "id")?,
                         number: r.get("number")?,
                         moment: r.get("moment")?,
                         cue: r.get("cue")?,
                         page: r.get("page")?,
                         subjects: Vec::new(),
+                        text: r.get("text")?,
                     })
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -232,14 +268,27 @@ impl Library for SqliteLibrary {
             )?;
             for scene in &mut scenes {
                 scene.subjects = subjects
-                    .query_map(params![story.as_str(), session, scene.number], |r| {
+                    .query_map(params![story.as_str(), session, scene.id.as_str()], |r| {
                         slug(r, "subject")
                     })?
                     .collect::<rusqlite::Result<_>>()?;
             }
+            let removed = db
+                .prepare(
+                    "SELECT * FROM removed_scene WHERE story = ?1 AND session = ?2 ORDER BY id",
+                )?
+                .query_map(key, |r| {
+                    Ok(RemovedScene {
+                        id: scene_id(r, "id")?,
+                        moment: r.get("moment")?,
+                        cue: r.get("cue")?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
             Ok(Some(Session {
                 number: session,
                 scenes,
+                removed,
             }))
         };
         load(&self.db()).map_err(failed)
@@ -280,7 +329,7 @@ impl Library for SqliteLibrary {
     fn add_attempt(&self, story: &Slug, session: u32, new: NewAttempt) -> PortResult<Attempt> {
         let add = |db: &mut Connection| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let key = params![story.as_str(), session, new.scene];
+            let key = params![story.as_str(), session, new.scene.as_str()];
             tx.execute(
                 "UPDATE attempt SET chosen = 0 WHERE story = ?1 AND session = ?2 AND scene = ?3",
                 key,
@@ -298,7 +347,7 @@ impl Library for SqliteLibrary {
                 params![
                     story.as_str(),
                     session,
-                    new.scene,
+                    new.scene.as_str(),
                     number,
                     new.file.as_str(),
                     new.model,
@@ -324,7 +373,14 @@ impl Library for SqliteLibrary {
         load(&self.db()).map_err(failed)
     }
 
-    fn choose(&self, story: &Slug, session: u32, scene: u32, attempt: u32) -> PortResult<bool> {
+    fn choose(
+        &self,
+        story: &Slug,
+        session: u32,
+        scene: &SceneId,
+        attempt: u32,
+    ) -> PortResult<bool> {
+        let scene = scene.as_str();
         let choose = |db: &mut Connection| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute(
@@ -364,6 +420,106 @@ mod tests {
         let reopened = SqliteLibrary::open(&path).unwrap();
         assert_eq!(reopened.story(&tale).unwrap().unwrap().title, "The Fox");
         assert_eq!(reopened.attempts(&tale, 1).unwrap().len(), 3);
+    }
+
+    /// A library as the first version of the app left it: two sessions, pictures
+    /// with several attempts, and pictures of a scene that had left the story.
+    const FIRST_VERSION: &str = "
+        INSERT INTO story VALUES ('tale', 'Tale', 'ink');
+        INSERT INTO subject VALUES ('tale', 'fox', 1, 'Fox', 'character', 'red');
+        INSERT INTO subject VALUES ('tale', 'owl', 2, 'Owl', 'character', 'grey');
+        INSERT INTO session VALUES ('tale', 1), ('tale', 2);
+        INSERT INTO scene VALUES
+            ('tale', 1, 1, 0, 'wakes', 'sun', 7), ('tale', 1, 2, 1, 'runs', 'go', NULL),
+            ('tale', 1, 10, 2, 'sleeps', 'night', 9), ('tale', 2, 1, 0, 'eats', 'yum', NULL);
+        INSERT INTO scene_subject VALUES
+            ('tale', 1, 1, 0, 'owl'), ('tale', 1, 1, 1, 'fox'), ('tale', 2, 1, 0, 'fox');
+        INSERT INTO attempt VALUES
+            ('tale', 1, 1, 1, 'tale/s01/scene-01.png', 'by hand', 'p', 0, 1, '2026-12-15 08:00:00'),
+            ('tale', 1, 2, 1, 'tale/s01/scene-02.png', 'm', 'p', 50400, 1, '2026-12-15 08:01:00'),
+            ('tale', 1, 2, 2, 'tale/s01/scene-02-2.png', 'm', 'q', 50400, 0, '2026-12-15 08:02:00'),
+            ('tale', 1, 12, 1, 'tale/s01/scene-12.png', 'm',
+                'Draw one picture: flies' || char(10) || 'Style: ink', 1, 1, '2026-12-15 08:03:00'),
+            ('tale', 2, 1, 1, 'tale/s02/scene-01.png', 'm', 'p', 1, 1, '2026-12-15 08:04:00');
+    ";
+
+    #[test]
+    fn an_old_library_keeps_every_picture_on_its_own_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let db = Connection::open(&path).unwrap();
+        db.pragma_update(None, "foreign_keys", true).unwrap();
+        db.execute_batch(MIGRATIONS[0]).unwrap();
+        db.execute_batch(FIRST_VERSION).unwrap();
+        db.pragma_update(None, "user_version", 1).unwrap();
+        drop(db);
+
+        let library = SqliteLibrary::open(&path).unwrap();
+        let tale = Slug::parse("tale").unwrap();
+        let session = library.session(&tale, 1).unwrap().unwrap();
+        let scenes: Vec<_> = session
+            .scenes
+            .iter()
+            .map(|s| (s.number, s.id.as_str(), s.moment.as_str(), s.page))
+            .collect();
+        assert_eq!(
+            scenes,
+            [
+                (1, "old-1", "wakes", Some(7)),
+                (2, "old-2", "runs", None),
+                (3, "old-10", "sleeps", Some(9)),
+            ]
+        );
+        assert!(session.scenes.iter().all(|s| s.text.is_none()));
+        let with: Vec<_> = session.scenes[0]
+            .subjects
+            .iter()
+            .map(Slug::as_str)
+            .collect();
+        assert_eq!(with, ["owl", "fox"]);
+        assert_eq!(session.removed.len(), 1);
+        assert_eq!(session.removed[0].id.as_str(), "old-12");
+        assert_eq!(session.removed[0].moment, "flies");
+
+        let pictures = |session| -> Vec<(String, u32, String, bool)> {
+            let all = library.attempts(&tale, session).unwrap();
+            all.iter()
+                .map(|a| (a.scene.to_string(), a.number, a.file.to_string(), a.chosen))
+                .collect()
+        };
+        let is = |scene: &str, number, file: &str, chosen| {
+            (scene.to_owned(), number, file.to_owned(), chosen)
+        };
+        assert_eq!(
+            pictures(1),
+            [
+                is("old-1", 1, "tale/s01/scene-01.png", true),
+                is("old-12", 1, "tale/s01/scene-12.png", true),
+                is("old-2", 1, "tale/s01/scene-02.png", true),
+                is("old-2", 2, "tale/s01/scene-02-2.png", false),
+            ]
+        );
+        assert_eq!(pictures(2), [is("old-1", 1, "tale/s02/scene-01.png", true)]);
+        let drawn: String = library
+            .db()
+            .query_row(
+                "SELECT drawn_at FROM attempt WHERE file = 'tale/s01/scene-02-2.png'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(drawn, "2026-12-15 08:02:00");
+        let broken: usize = library
+            .db()
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+        drop(library);
+        // Opening again changes nothing more.
+        let library = SqliteLibrary::open(&path).unwrap();
+        assert_eq!(library.session(&tale, 1).unwrap(), Some(session));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use crate::{Cost, DomainError, PictureName, Slug};
+use crate::{Cost, DomainError, PictureName, RemovedScene, Scene, SceneId, SceneRef, Slug};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubjectKind {
@@ -65,42 +65,38 @@ impl Story {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Scene {
-    pub number: u32,
-    /// What the picture shows.
-    pub moment: String,
-    /// The words to listen for before turning the page.
-    pub cue: String,
-    /// The page in the paper book.
-    pub page: Option<u32>,
-    pub subjects: Vec<Slug>,
-}
-
 /// One sitting of reading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub number: u32,
     pub scenes: Vec<Scene>,
+    pub removed: Vec<RemovedScene>,
 }
 
 impl Session {
-    pub fn scene(&self, number: u32) -> Option<&Scene> {
-        self.scenes.iter().find(|s| s.number == number)
+    pub fn empty(number: u32) -> Self {
+        Self {
+            number,
+            scenes: Vec::new(),
+            removed: Vec::new(),
+        }
+    }
+
+    pub fn scene(&self, wanted: &SceneRef) -> Option<&Scene> {
+        self.scenes.iter().find(|s| match wanted {
+            SceneRef::Number(number) => s.number == *number,
+            SceneRef::Id(id) => s.id == *id,
+        })
     }
 
     pub fn check(&self, story: &Story) -> Result<(), DomainError> {
         if self.scenes.is_empty() {
             return Err(DomainError::Empty(format!("session {}", self.number)));
         }
-        let mut numbers = HashSet::new();
         for scene in &self.scenes {
             let n = scene.number;
             filled(&scene.moment, &format!("the moment of scene {n}"))?;
             filled(&scene.cue, &format!("the cue of scene {n}"))?;
-            if !numbers.insert(n) {
-                return Err(DomainError::Duplicate(format!("scene {n}")));
-            }
             let mut seen = HashSet::new();
             for slug in &scene.subjects {
                 if story.subject(slug).is_none() {
@@ -129,7 +125,7 @@ pub struct Sheet {
 /// One try at drawing a scene. Tries are added, never replaced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attempt {
-    pub scene: u32,
+    pub scene: SceneId,
     pub number: u32,
     pub file: PictureName,
     pub model: String,
@@ -141,7 +137,7 @@ pub struct Attempt {
 /// An attempt before the library has numbered it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAttempt {
-    pub scene: u32,
+    pub scene: SceneId,
     pub file: PictureName,
     pub model: String,
     pub prompt: String,

@@ -71,7 +71,7 @@ pub fn cast<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{PictureName, Slug};
+    use crate::{PictureName, SceneId, Slug};
 
     fn slug(s: &str) -> Slug {
         Slug::parse(s).unwrap()
@@ -102,11 +102,13 @@ mod tests {
 
     fn scene(subjects: &[&str]) -> Scene {
         Scene {
+            id: SceneId::parse("a").unwrap(),
             number: 1,
             moment: "m".into(),
             cue: "c".into(),
             page: None,
             subjects: subjects.iter().map(|s| slug(s)).collect(),
+            text: None,
         }
     }
 

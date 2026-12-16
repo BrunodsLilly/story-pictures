@@ -2,7 +2,7 @@
 
 use std::{error::Error, fs, path::Path};
 
-use domain::{Image, Scene, Session, Slug, Story, Subject, SubjectKind};
+use domain::{Image, SceneId, Slug, Story, Subject, SubjectKind, WrittenScene};
 use ports::driving::Draft;
 use serde::Deserialize;
 
@@ -41,11 +41,14 @@ enum Kind {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SceneEntry {
+    id: Option<String>,
     moment: String,
     cue: String,
     page: Option<u32>,
     #[serde(default)]
     with: Vec<String>,
+    /// The words read while the picture is shown.
+    text: Option<String>,
 }
 
 pub fn read(path: &Path) -> Result<Draft, Box<dyn Error>> {
@@ -75,22 +78,21 @@ pub fn read(path: &Path) -> Result<Draft, Box<dyn Error>> {
             description: entry.description,
         });
     }
-    let scenes = (1..)
-        .zip(file.scenes)
-        .map(|(number, entry)| {
-            Ok(Scene {
-                number,
-                moment: entry.moment,
-                cue: entry.cue,
-                page: entry.page,
-                subjects: entry
-                    .with
-                    .iter()
-                    .map(|s| Slug::parse(s))
-                    .collect::<Result<_, _>>()?,
-            })
-        })
-        .collect::<Result<_, domain::DomainError>>()?;
+    let mut scenes = Vec::new();
+    for entry in file.scenes {
+        scenes.push(WrittenScene {
+            id: entry.id.as_deref().map(SceneId::parse).transpose()?,
+            moment: entry.moment,
+            cue: entry.cue,
+            page: entry.page,
+            subjects: entry
+                .with
+                .iter()
+                .map(|s| Slug::parse(s))
+                .collect::<Result<_, _>>()?,
+            text: entry.text,
+        });
+    }
     Ok(Draft {
         story: Story {
             slug: Slug::parse(&file.story)?,
@@ -98,10 +100,8 @@ pub fn read(path: &Path) -> Result<Draft, Box<dyn Error>> {
             style: file.style,
             subjects,
         },
-        session: Session {
-            number: file.session,
-            scenes,
-        },
+        session: file.session,
+        scenes,
         sheets,
     })
 }

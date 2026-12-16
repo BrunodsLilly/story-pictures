@@ -5,15 +5,19 @@ mod by_hand;
 mod draw;
 mod import;
 mod key;
+mod scenes;
 #[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
-use domain::{Attempt, CastMember, Cost, Image, NewAttempt, Session, Sheet, Slug, Story};
+use domain::{
+    Attempt, CastMember, Cost, Image, NewAttempt, Scene, SceneName, SceneRef, Session, Sheet, Slug,
+    Story,
+};
 use ports::{
     driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore, Shrinker},
-    driving::{AppError, AppResult, Selection},
+    driving::{AppError, AppResult, NewPicture, Selection},
 };
 
 pub struct UseCases {
@@ -35,46 +39,52 @@ struct Loaded {
 }
 
 impl Loaded {
-    fn chosen(&self, scene: u32) -> Option<&Attempt> {
-        self.attempts.iter().find(|a| a.scene == scene && a.chosen)
+    fn attempts_at<'a>(&'a self, scene: &'a Scene) -> impl Iterator<Item = &'a Attempt> {
+        self.attempts.iter().filter(|a| a.scene == scene.id)
     }
 
-    fn scene(&self, number: u32) -> AppResult<&domain::Scene> {
+    fn chosen(&self, scene: &Scene) -> Option<&Attempt> {
+        self.attempts
+            .iter()
+            .find(|a| a.scene == scene.id && a.chosen)
+    }
+
+    fn scene(&self, wanted: &SceneRef) -> AppResult<&Scene> {
         self.session
-            .scene(number)
-            .ok_or_else(|| AppError::NotFound(format!("scene {number}")))
+            .scene(wanted)
+            .ok_or_else(|| AppError::NotFound(wanted.to_string()))
     }
 
-    fn select(&self, selection: Selection) -> AppResult<Vec<u32>> {
+    fn select(&self, selection: &Selection) -> AppResult<Vec<&Scene>> {
         Ok(match selection {
-            Selection::Scene(n) => vec![self.scene(n)?.number],
+            Selection::Scene(wanted) => vec![self.scene(wanted)?],
             Selection::Missing => {
-                let numbers = self.session.scenes.iter().map(|s| s.number);
-                numbers.filter(|&n| self.chosen(n).is_none()).collect()
+                let scenes = self.session.scenes.iter();
+                scenes.filter(|s| self.chosen(s).is_none()).collect()
             }
         })
     }
 
     /// The scene's cast and prompt, or the rule that stops it being drawn.
-    fn ready(&self, number: u32) -> AppResult<(Vec<CastMember<'_>>, String)> {
-        let scene = self.scene(number)?;
+    fn ready(&self, scene: &Scene) -> AppResult<(Vec<CastMember<'_>>, String)> {
         let cast = domain::cast(&self.story, scene, &self.sheets)?;
         let prompt = prompts::scene_prompt(&self.story, scene, &cast);
         Ok((cast, prompt))
     }
 
-    /// Scenes whose chosen picture was drawn from different words of the user's.
-    /// A change to our own wording does not count.
-    fn outdated(&self) -> Vec<u32> {
-        let numbers = self.session.scenes.iter().map(|s| s.number);
-        numbers
-            .filter(|&n| self.chosen(n).is_some_and(|a| !self.is_current(a)))
+    fn outdated(&self) -> Vec<SceneName> {
+        let scenes = self.session.scenes.iter();
+        scenes
+            .filter(|s| self.is_outdated(s))
+            .map(Scene::name)
             .collect()
     }
 
-    fn is_current(&self, attempt: &Attempt) -> bool {
-        self.session.scene(attempt.scene).is_some_and(|scene| {
-            domain::cast(&self.story, scene, &self.sheets)
+    /// Whether the chosen picture was drawn from different words of the user's.
+    /// A change to our own wording does not count.
+    fn is_outdated(&self, scene: &Scene) -> bool {
+        self.chosen(scene).is_some_and(|attempt| {
+            !domain::cast(&self.story, scene, &self.sheets)
                 .is_ok_and(|cast| prompts::same_words(&attempt.prompt, &self.story, scene, &cast))
         })
     }
@@ -112,20 +122,23 @@ impl UseCases {
         &self,
         story: &Slug,
         session: u32,
-        scene: u32,
+        scene: &Scene,
         image: &Image,
         made: Made<'_>,
-    ) -> AppResult<Attempt> {
+    ) -> AppResult<NewPicture> {
         // The file first: a crash may leave a stray file, never a record without one.
-        let hint = format!("{story}/s{session:02}/scene-{scene:02}");
+        let hint = format!("{story}/s{session:02}/{}", scene.id);
         let file = self.pictures.save(&hint, image)?;
         let attempt = NewAttempt {
-            scene,
+            scene: scene.id.clone(),
             file,
             model: made.by.to_owned(),
             prompt: made.prompt,
             cost: made.cost,
         };
-        Ok(self.library.add_attempt(story, session, attempt)?)
+        Ok(NewPicture {
+            scene: scene.name(),
+            attempt: self.library.add_attempt(story, session, attempt)?,
+        })
     }
 }

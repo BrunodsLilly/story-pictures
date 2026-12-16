@@ -17,10 +17,10 @@ use std::{
 
 use bootstrap::{App, Config, PainterChoice};
 use clap::{Parser, Subcommand, ValueEnum};
-use domain::{Cost, Slug};
+use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
     driven::KeyStore,
-    driving::{AppError, Selection},
+    driving::{AppError, Imported, SceneState, Selection, SessionState},
 };
 
 #[derive(Parser)]
@@ -78,8 +78,11 @@ enum Command {
         #[command(subcommand)]
         command: KeyCommand,
     },
-    /// Load a story and one session from a hand-written file
+    /// Load a story and one session from a hand-written file. Pictures stay with
+    /// their scenes when scenes are added, moved or taken out
     Import { file: PathBuf },
+    /// Show which number and id each scene has, and the state of its picture
+    Scenes { story: String, session: u32 },
     /// Approve reference sheets after looking at them
     Approve {
         story: String,
@@ -90,9 +93,9 @@ enum Command {
     Draw {
         story: String,
         session: u32,
-        /// Draw only this scene, again if needed
+        /// Draw only this scene, again if needed: its number or its id
         #[arg(long)]
-        scene: Option<u32>,
+        scene: Option<SceneRef>,
         /// Do not ask before spending money
         #[arg(long)]
         yes: bool,
@@ -101,15 +104,16 @@ enum Command {
     Prompts {
         story: String,
         session: u32,
-        /// Show only this scene, even if it has a picture
+        /// Show only this scene, even if it has a picture: its number or its id
         #[arg(long)]
-        scene: Option<u32>,
+        scene: Option<SceneRef>,
     },
     /// Use a picture made in another app for a scene. The file is copied
     Use {
         story: String,
         session: u32,
-        scene: u32,
+        /// Its number or its id
+        scene: SceneRef,
         /// A PNG, JPEG or WebP
         file: PathBuf,
     },
@@ -117,7 +121,8 @@ enum Command {
     Choose {
         story: String,
         session: u32,
-        scene: u32,
+        /// Its number or its id
+        scene: SceneRef,
         attempt: u32,
     },
     /// Make the printable booklet
@@ -183,19 +188,13 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         }
         Command::Import { file } => {
             let draft = story_file::read(&file)?;
-            let (story, scenes) = (draft.story.slug.clone(), draft.session.scenes.len());
-            let waiting = app.import.import(draft)?;
-            writeln!(around.out, "Imported {story}: {scenes} scenes.")?;
-            if !waiting.is_empty() {
-                let names: Vec<_> = waiting.iter().map(Slug::as_str).collect();
-                writeln!(around.out, "Look at the new sheets, then run:")?;
-                writeln!(
-                    around.out,
-                    "  story approve {story} {}{}",
-                    names.join(" "),
-                    library_option(painter)
-                )?;
-            }
+            let (story, session) = (draft.story.slug.clone(), draft.session);
+            let imported = app.import.import(draft)?;
+            show_import(around, painter, &story, session, &imported)?;
+        }
+        Command::Scenes { story, session } => {
+            let state = app.scenes.scenes(&Slug::parse(&story)?, session)?;
+            show_scenes(around, session, &state)?;
         }
         Command::Approve { story, subjects } => {
             let story = Slug::parse(&story)?;
@@ -227,15 +226,16 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             let story = Slug::parse(&story)?;
             let named = |e: &dyn Display| format!("{}: {e}", file.display());
             let bytes = fs::read(&file).map_err(|e| named(&e))?;
-            let attempt = match app.by_hand.accept(&story, session, scene, bytes) {
+            let new = match app.by_hand.accept(&story, session, &scene, bytes) {
                 Err(e @ AppError::NotAPicture) => return Err(named(&e).into()),
                 other => other?,
             };
             writeln!(
                 around.out,
-                "Scene {scene} now uses attempt {}, made by hand: {}",
-                attempt.number,
-                app.pictures.join(attempt.file.as_str()).display()
+                "Now {} uses attempt {}, made by hand: {}",
+                new.scene,
+                new.attempt.number,
+                app.pictures.join(new.attempt.file.as_str()).display()
             )?;
         }
         Command::Choose {
@@ -244,9 +244,10 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             scene,
             attempt,
         } => {
-            app.scenes
-                .choose(&Slug::parse(&story)?, session, scene, attempt)?;
-            writeln!(around.out, "Scene {scene} now uses attempt {attempt}.")?;
+            let scene = app
+                .draw
+                .choose(&Slug::parse(&story)?, session, &scene, attempt)?;
+            writeln!(around.out, "Now {scene} uses attempt {attempt}.")?;
         }
         Command::Book {
             story,
@@ -270,17 +271,102 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
     Ok(())
 }
 
+fn show_import(
+    around: &mut Surroundings<'_>,
+    painter: Option<PainterName>,
+    story: &Slug,
+    session: u32,
+    imported: &Imported,
+) -> io::Result<()> {
+    let option = library_option(painter);
+    let scenes = imported.scenes.len();
+    writeln!(around.out, "Imported {story}: {scenes} scenes.")?;
+    // Of a new session every scene is new, which goes without saying.
+    if imported.added.len() < scenes {
+        for scene in &imported.added {
+            writeln!(around.out, "New: {scene}.")?;
+        }
+    }
+    for id in &imported.removed {
+        writeln!(
+            around.out,
+            "No longer in the story: {id}. Its pictures are kept, and come back with it."
+        )?;
+    }
+    writeln!(
+        around.out,
+        "Scenes are numbered in order. To see them:\n  story scenes {story} {session}{option}"
+    )?;
+    if !imported.unapproved.is_empty() {
+        let names: Vec<_> = imported.unapproved.iter().map(Slug::as_str).collect();
+        let names = names.join(" ");
+        writeln!(
+            around.out,
+            "Look at the new sheets, then run:\n  story approve {story} {names}{option}"
+        )?;
+    }
+    Ok(())
+}
+
+fn show_scenes(
+    around: &mut Surroundings<'_>,
+    session: u32,
+    state: &SessionState,
+) -> io::Result<()> {
+    writeln!(around.out, "{}, session {session}\n", state.title)?;
+    let ids = state.scenes.iter().map(|s| s.scene.id.as_str().len());
+    let wide = ids.max().unwrap_or_default();
+    for item in &state.scenes {
+        let scene = &item.scene;
+        writeln!(
+            around.out,
+            "{:>3}  {:wide$}  {:13}  {}",
+            scene.number,
+            scene.id.as_str(),
+            picture_state(item),
+            beginning(&scene.moment),
+        )?;
+    }
+    if !state.removed.is_empty() {
+        writeln!(around.out, "\nNo longer in the story, pictures kept:")?;
+    }
+    for scene in &state.removed {
+        let moment = beginning(&scene.moment);
+        writeln!(around.out, "     {:wide$}  {moment}", scene.id.as_str())?;
+    }
+    Ok(())
+}
+
+fn picture_state(item: &SceneState) -> String {
+    let chosen: Option<&Attempt> = item.attempts.iter().find(|a| a.chosen);
+    match chosen {
+        None => "no picture".to_owned(),
+        Some(_) if item.outdated => "words changed".to_owned(),
+        Some(attempt) => format!("attempt {}/{}", attempt.number, item.attempts.len()),
+    }
+}
+
+/// Enough of a text to know it by, on one line.
+fn beginning(text: &str) -> String {
+    const LETTERS: usize = 60;
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(LETTERS) {
+        Some((end, _)) => format!("{}…", line[..end].trim_end()),
+        None => line,
+    }
+}
+
 fn draw(
     app: &App,
     around: &mut Surroundings<'_>,
     painter: Option<PainterName>,
     story: &Slug,
     session: u32,
-    scene: Option<u32>,
+    scene: Option<SceneRef>,
     yes: bool,
 ) -> Result<(), Box<dyn Error>> {
     let selection = scene.map_or(Selection::Missing, Selection::Scene);
-    let plan = match app.scenes.plan(story, session, selection) {
+    let plan = match app.draw.plan(story, session, selection) {
         Err(AppError::NoPainter) => return Err(who_draws(story, session).into()),
         other => other?,
     };
@@ -299,15 +385,17 @@ fn draw(
         writeln!(around.out, "Nothing drawn.")?;
         return Ok(());
     }
-    for (done, number) in (1..).zip(plan.scenes) {
-        let attempt = app.scenes.draw(story, session, number)?;
+    for (done, scene) in (1..).zip(plan.scenes) {
+        let new = app.draw.draw(story, session, &scene.into())?;
+        let attempt = new.attempt;
         let cost = match attempt.cost {
             Cost::ZERO => String::new(),
             cost => format!(", {cost}"),
         };
         writeln!(
             around.out,
-            "[{done}/{total}] scene {number}, attempt {}{cost}: {}",
+            "[{done}/{total}] {}, attempt {}{cost}: {}",
+            new.scene,
             attempt.number,
             app.pictures.join(attempt.file.as_str()).display()
         )?;
@@ -327,13 +415,15 @@ fn who_draws(story: &Slug, session: u32) -> String {
 }
 
 /// Paths and prompts stand at the start of their own lines, so they copy cleanly.
+/// The last command names the scene by its id, which still holds if scenes move
+/// while the picture is being made.
 fn show_prompts(
     app: &App,
     around: &mut Surroundings<'_>,
     painter: Option<PainterName>,
     story: &Slug,
     session: u32,
-    scene: Option<u32>,
+    scene: Option<SceneRef>,
 ) -> Result<(), Box<dyn Error>> {
     let option = library_option(painter);
     let selection = scene.map_or(Selection::Missing, Selection::Scene);
@@ -347,8 +437,8 @@ fn show_prompts(
         )?;
     }
     for todo in plan.scenes {
-        let number = todo.scene;
-        writeln!(around.out, "===== Scene {number} =====\n")?;
+        let SceneName { number, id } = todo.scene;
+        writeln!(around.out, "===== Scene {number}: {id} =====\n")?;
         if !todo.sheets.is_empty() {
             writeln!(around.out, "Attach these sheets, in this order:\n")?;
             for sheet in &todo.sheets {
@@ -362,14 +452,14 @@ fn show_prompts(
             "Ask for a wide picture (16:9) if the app has that setting, and paste:\n\n\
              {}\n\
              Save the picture, then run this with its file name:\n  \
-             story use {story} {session} {number} FILE{option}\n",
+             story use {story} {session} {id} FILE{option}\n",
             todo.prompt
         )?;
     }
     Ok(())
 }
 
-fn warn_outdated(scenes: &[u32], painter: Option<PainterName>, story: &Slug, session: u32) {
+fn warn_outdated(scenes: &[SceneName], painter: Option<PainterName>, story: &Slug, session: u32) {
     let (command, option) = match painter {
         None => ("prompts", ""),
         Some(PainterName::Pretend) => ("draw", " --painter pretend"),
@@ -378,7 +468,8 @@ fn warn_outdated(scenes: &[u32], painter: Option<PainterName>, story: &Slug, ses
     for scene in scenes {
         eprintln!(
             "Note: scene {scene} changed after its picture was made. Make it again with:\n  \
-             story {command} {story} {session} --scene {scene}{option}"
+             story {command} {story} {session} --scene {}{option}",
+            scene.number
         );
     }
 }

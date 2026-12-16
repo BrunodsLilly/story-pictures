@@ -1,10 +1,12 @@
-use domain::{Sheet, Slug};
-use ports::driving::{AppError, AppResult, Draft, ImportStory, PrepareSheets};
+use std::collections::HashSet;
+
+use domain::{Scene, Session, Sheet, Slug};
+use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported, PrepareSheets};
 
 use crate::UseCases;
 
 impl ImportStory for UseCases {
-    fn import(&self, draft: Draft) -> AppResult<Vec<Slug>> {
+    fn import(&self, draft: Draft) -> AppResult<Imported> {
         // Checked on its own first, so a mistake in the file is not hidden by the merge.
         draft.story.check()?;
         let slug = draft.story.slug.clone();
@@ -12,7 +14,14 @@ impl ImportStory for UseCases {
             Some(saved) => saved.merge(draft.story),
             None => draft.story,
         };
-        draft.session.check(&story)?;
+        let saved = self
+            .library
+            .session(&slug, draft.session)?
+            .unwrap_or_else(|| Session::empty(draft.session));
+        let attempts = self.library.attempts(&slug, draft.session)?;
+        let pictured: HashSet<_> = attempts.into_iter().map(|a| a.scene).collect();
+        let matched = domain::match_scenes(&saved, &pictured, draft.scenes)?;
+        matched.session.check(&story)?;
         for (subject, _) in &draft.sheets {
             if story.subject(subject).is_none() {
                 return Err(AppError::NotFound(format!("subject called {subject}")));
@@ -20,7 +29,8 @@ impl ImportStory for UseCases {
         }
 
         self.library.save_story(&story)?;
-        self.library.save_session(&slug, &draft.session)?;
+        self.library
+            .save_session(&slug, &matched.session, &matched.renamed)?;
         let saved = self.library.sheets(&slug)?;
         for (subject, image) in draft.sheets {
             let current = saved.iter().find(|s| s.subject == subject);
@@ -43,11 +53,13 @@ impl ImportStory for UseCases {
             )?;
         }
         let sheets = self.library.sheets(&slug)?;
-        Ok(sheets
-            .into_iter()
-            .filter(|s| !s.approved)
-            .map(|s| s.subject)
-            .collect())
+        let unapproved = sheets.into_iter().filter(|s| !s.approved);
+        Ok(Imported {
+            scenes: matched.session.scenes.iter().map(Scene::name).collect(),
+            added: matched.added,
+            removed: matched.removed,
+            unapproved: unapproved.map(|s| s.subject).collect(),
+        })
     }
 }
 

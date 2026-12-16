@@ -3,7 +3,9 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-use domain::{ApiKey, Attempt, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
+use domain::{
+    ApiKey, Attempt, Image, NewAttempt, PictureName, SceneId, Session, Sheet, Slug, Story,
+};
 use ports::driven::{KeyStore, Library, PictureStore, PortError, PortResult};
 
 #[derive(Default)]
@@ -38,9 +40,22 @@ impl Library for MemoryLibrary {
         Ok(self.shelf().stories.get(story).cloned())
     }
 
-    fn save_session(&self, story: &Slug, session: &Session) -> PortResult<()> {
+    fn save_session(
+        &self,
+        story: &Slug,
+        session: &Session,
+        renamed: &[(SceneId, SceneId)],
+    ) -> PortResult<()> {
+        let mut shelf = self.shelf();
         let key = (story.clone(), session.number);
-        self.shelf().sessions.insert(key, session.clone());
+        let attempts = shelf.attempts.entry(key.clone()).or_default();
+        for attempt in attempts.iter_mut() {
+            if let Some((_, to)) = renamed.iter().find(|(from, _)| *from == attempt.scene) {
+                attempt.scene = to.clone();
+            }
+        }
+        sort(attempts);
+        shelf.sessions.insert(key, session.clone());
         Ok(())
     }
 
@@ -82,7 +97,7 @@ impl Library for MemoryLibrary {
             chosen: true,
         };
         attempts.push(attempt.clone());
-        attempts.sort_by_key(|a| (a.scene, a.number));
+        sort(attempts);
         Ok(attempt)
     }
 
@@ -91,19 +106,29 @@ impl Library for MemoryLibrary {
         Ok(self.shelf().attempts.get(&key).cloned().unwrap_or_default())
     }
 
-    fn choose(&self, story: &Slug, session: u32, scene: u32, attempt: u32) -> PortResult<bool> {
+    fn choose(
+        &self,
+        story: &Slug,
+        session: u32,
+        scene: &SceneId,
+        attempt: u32,
+    ) -> PortResult<bool> {
         let mut shelf = self.shelf();
         let attempts = shelf.attempts.entry((story.clone(), session)).or_default();
         let found = attempts
             .iter()
-            .any(|a| a.scene == scene && a.number == attempt);
+            .any(|a| a.scene == *scene && a.number == attempt);
         if found {
-            for a in attempts.iter_mut().filter(|a| a.scene == scene) {
+            for a in attempts.iter_mut().filter(|a| a.scene == *scene) {
                 a.chosen = a.number == attempt;
             }
         }
         Ok(found)
     }
+}
+
+fn sort(attempts: &mut [Attempt]) {
+    attempts.sort_by(|a, b| (&a.scene, a.number).cmp(&(&b.scene, b.number)));
 }
 
 #[derive(Default)]

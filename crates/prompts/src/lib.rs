@@ -78,7 +78,7 @@ fn worded(wording: &Wording, story: &Story, scene: &Scene, cast: &[CastMember<'_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::{PictureName, Sheet, Slug, Subject};
+    use domain::{PictureName, SceneId, Sheet, Slug, Subject};
 
     fn subject(slug: &str, name: &str, kind: SubjectKind, description: &str) -> Subject {
         Subject {
@@ -98,11 +98,13 @@ mod tests {
             subjects: vec![],
         };
         let scene = Scene {
+            id: SceneId::parse("wave").unwrap(),
             number: 1,
             moment: "the fox waves at the owl".into(),
             cue: "hello".into(),
             page: None,
             subjects: vec![],
+            text: None,
         };
         let character = SubjectKind::Character;
         let fox = subject("fox", "Fox", character, "a red fox, one white ear");
@@ -175,6 +177,13 @@ mod tests {
         check(|story, scene, cast| {
             for saved in [FIRST, &scene_prompt(story, scene, cast)] {
                 assert!(same_words(saved, story, scene, cast));
+
+                // What is read aloud, and when, is not in the prompt.
+                let mut retold = scene.clone();
+                retold.cue = "goodbye".into();
+                retold.text = Some("All of the words.".into());
+                retold.number = 7;
+                assert!(same_words(saved, story, &retold, cast));
 
                 let mut restyled = story.clone();
                 restyled.style = "ink".into();

@@ -78,12 +78,15 @@ fn a_real_picture_needs_a_key_and_a_yes() {
     assert!(desk.google.received().is_empty());
 
     let told = desk.gemini(&draw, "y\n").unwrap();
-    assert!(told.contains("scene 3, attempt 1, $0.05: "), "{told}");
+    assert!(
+        told.contains("scene 3 (who-is-carrying-the), attempt 1, $0.05: "),
+        "{told}"
+    );
     assert!(!told.contains("Pretend"), "{told}");
     let saved = desk
         .dir
         .path()
-        .join("pictures/lantern-fox/s01/scene-03.jpg");
+        .join("pictures/lantern-fox/s01/who-is-carrying-the.jpg");
     assert_eq!(fs::read(saved).unwrap(), PICTURE);
 
     // The sheets go in the order the prompt numbers them.

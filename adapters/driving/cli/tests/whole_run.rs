@@ -72,8 +72,12 @@ fn from_story_file_to_booklet_with_pretend_pictures() {
             .contains("already has a picture")
     );
     let again = run.pretend(&["draw", "lantern-fox", "1", "--scene", "2"]);
-    assert!(again.contains("scene 2, attempt 2"), "{again}");
-    run.pretend(&["choose", "lantern-fox", "1", "2", "1"]);
+    assert!(
+        again.contains("scene 2 (one-stone-two-stones), attempt 2"),
+        "{again}"
+    );
+    let told = run.pretend(&["choose", "lantern-fox", "1", "2", "1"]);
+    assert!(told.contains("scene 2 (one-stone-two-stones)"), "{told}");
     run.pretend(&["book", "lantern-fox", "1"]);
 
     let html = std::fs::read_to_string(run.dir.path().join("lantern-fox-1.html")).unwrap();
@@ -121,7 +125,10 @@ fn from_story_file_to_booklet_by_hand() {
         told.contains("\n- Attached picture 2 is Odile: A round"),
         "{told}"
     );
-    assert!(told.contains("story use lantern-fox 1 3 FILE\n"), "{told}");
+    assert!(
+        told.contains("story use lantern-fox 1 who-is-carrying-the FILE\n"),
+        "{told}"
+    );
 
     // The content decides, not the file's name.
     let pictures: [(&str, &[u8]); 4] = [
@@ -145,9 +152,9 @@ fn from_story_file_to_booklet_by_hand() {
     assert!(told.contains("attempt 2"), "{told}");
     let folder = run.dir.path().join("home/pictures/lantern-fox/s01");
     let saved = |name: &str| std::fs::read(folder.join(name)).unwrap();
-    assert_eq!(saved("scene-01.png"), pictures[0].1);
-    assert_eq!(saved("scene-01-2.png"), pictures[3].1);
-    assert_eq!(saved("scene-02.jpg"), pictures[1].1);
+    assert_eq!(saved("and-the-little-flame.png"), pictures[0].1);
+    assert_eq!(saved("and-the-little-flame-2.png"), pictures[3].1);
+    assert_eq!(saved("one-stone-two-stones.jpg"), pictures[1].1);
     run.ok(&["choose", "lantern-fox", "1", "1", "1"]);
 
     run.ok(&["book", "lantern-fox", "1"]);
@@ -181,4 +188,74 @@ fn a_bad_file_or_scene_is_one_clear_line() {
         assert!(error.starts_with(expected), "{error}");
         assert_eq!(error.lines().count(), 1, "{error}");
     }
+}
+
+const EATS: &str = "[[scenes]]\nmoment = \"Fen eats a plum.\"\ncue = \"yum\"\nwith = [\"fen\"]\n\n";
+
+#[test]
+fn a_scene_put_in_the_middle_takes_no_picture_from_another() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    run.pretend(&["import", example().to_str().unwrap()]);
+    run.pretend(&["approve", "lantern-fox", "fen", "odile"]);
+    run.pretend(&["draw", "lantern-fox", "1"]);
+
+    // The example, with a new scene before its third.
+    let text = std::fs::read_to_string(example()).unwrap();
+    let sheets = example().with_file_name("sheets");
+    let text = text.replace("\"sheets/", &format!("\"{}/", sheets.display()));
+    let (third, _) = text.match_indices("[[scenes]]").nth(2).unwrap();
+    let edited = format!("{}{EATS}{}", &text[..third], &text[third..]);
+    let file = run.dir.path().join("edited.toml");
+    let import = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        run.pretend(&["import", "edited.toml"])
+    };
+    let told = import(&edited);
+    assert!(told.contains("5 scenes.\nNew: scene 3 (yum).\n"), "{told}");
+    let scenes = run.pretend(&["scenes", "lantern-fox", "1"]);
+    let lines: Vec<Vec<&str>> = scenes
+        .lines()
+        .skip(2)
+        .map(|l| l.split_whitespace().take(4).collect())
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ["1", "and-the-little-flame", "attempt", "1/1"],
+            ["2", "one-stone-two-stones", "attempt", "1/1"],
+            ["3", "yum", "no", "picture"],
+            ["4", "who-is-carrying-the", "attempt", "1/1"],
+            ["5", "and-neither-of-them", "attempt", "1/1"],
+        ]
+    );
+    let drawn = run.pretend(&["draw", "lantern-fox", "1"]);
+    assert!(drawn.contains("[1/1] scene 3 (yum), attempt 1"), "{drawn}");
+    // By its number now, or by its id.
+    for scene in ["4", "who-is-carrying-the"] {
+        let told = run.pretend(&["draw", "lantern-fox", "1", "--scene", scene]);
+        assert!(told.contains("scene 4 (who-is-carrying-the)"), "{told}");
+    }
+
+    // A new moment and a new cue could be another scene, so it asks.
+    let reworded = edited
+        .replace("Fen eats a plum.", "Fen naps.")
+        .replace("\"yum\"", "\"zzz\"");
+    std::fs::write(&file, &reworded).unwrap();
+    let error = run.fails(&["--painter", "pretend", "import", "edited.toml"]);
+    assert!(error.contains("cannot tell if scene 3"), "{error}");
+    assert!(error.contains("id = \"yum\""), "{error}");
+    assert_eq!(error.lines().count(), 1, "{error}");
+
+    let told = import(&text);
+    assert!(told.contains("No longer in the story: yum."), "{told}");
+    let picture = run
+        .dir
+        .path()
+        .join("home/pretend/pictures/lantern-fox/s01/yum.svg");
+    assert!(picture.exists());
+    assert!(import(&edited).contains("5 scenes."));
+    let told = run.pretend(&["draw", "lantern-fox", "1"]);
+    assert!(told.contains("already has a picture"), "{told}");
 }

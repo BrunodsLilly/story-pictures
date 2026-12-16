@@ -1,5 +1,7 @@
-use domain::{Attempt, Cost, Image, ImageFormat, Slug};
-use ports::driving::{AppError, AppResult, DrawByHand, HandPlan, HandPrompt, Selection};
+use domain::{Cost, Image, ImageFormat, SceneRef, Slug};
+use ports::driving::{
+    AppError, AppResult, DrawByHand, HandPlan, HandPrompt, NewPicture, Selection,
+};
 
 use crate::{Made, UseCases};
 
@@ -9,11 +11,11 @@ const BY_HAND: &str = "by hand";
 impl DrawByHand for UseCases {
     fn prompts(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<HandPlan> {
         let loaded = self.load(story, session)?;
-        let numbers = loaded.select(selection)?;
+        let selected = loaded.select(&selection)?;
         let mut outdated = loaded.outdated();
-        outdated.retain(|n| !numbers.contains(n));
+        outdated.retain(|name| selected.iter().all(|s| s.id != name.id));
         let mut scenes = Vec::new();
-        for scene in numbers {
+        for scene in selected {
             let (cast, prompt) = loaded.ready(scene)?;
             let sheets: Vec<_> = cast.iter().filter_map(|m| m.sheet).collect();
             for sheet in &sheets {
@@ -21,7 +23,7 @@ impl DrawByHand for UseCases {
                 self.pictures.load(&sheet.file)?;
             }
             scenes.push(HandPrompt {
-                scene,
+                scene: scene.name(),
                 prompt,
                 sheets: sheets.into_iter().map(|s| s.file.clone()).collect(),
             });
@@ -29,8 +31,15 @@ impl DrawByHand for UseCases {
         Ok(HandPlan { scenes, outdated })
     }
 
-    fn accept(&self, story: &Slug, session: u32, scene: u32, file: Vec<u8>) -> AppResult<Attempt> {
+    fn accept(
+        &self,
+        story: &Slug,
+        session: u32,
+        scene: &SceneRef,
+        file: Vec<u8>,
+    ) -> AppResult<NewPicture> {
         let loaded = self.load(story, session)?;
+        let scene = loaded.scene(scene)?;
         let (_, prompt) = loaded.ready(scene)?;
         let image = Image::from_bytes(file)
             .filter(|i| i.format != ImageFormat::Svg)

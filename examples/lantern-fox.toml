@@ -1,4 +1,7 @@
 # A made-up story, for trying the app. Scenes are numbered in this order.
+# `text` is what you read while the picture is shown, and may be left out: a
+# blank line starts a paragraph, *stars* give emphasis, and lines that start
+# with > are set apart, like a song.
 story = "lantern-fox"
 title = "The Lantern Fox"
 style = "Soft watercolor children's picture book illustration, warm gentle light, clean ink outlines, simple uncluttered background."
@@ -29,21 +32,52 @@ moment = "Fen lights his lantern at the edge of the birch wood as the sun goes d
 cue = "and the little flame woke up"
 page = 1
 with = ["fen", "birch-wood"]
+text = '''
+The sun slid down behind the birches, and the wood turned blue.
+
+Fen set his brass lantern on a stump, cupped his paws around it and blew, ever so softly, and the little flame woke up.
+'''
 
 [[scenes]]
 moment = "Fen hops across the stepping stones, holding the lantern high over the stream."
 cue = "one stone, two stones, three"
 page = 2
 with = ["fen", "birch-wood"]
+text = '''
+The stream was wide tonight. Fen held the lantern *high* and sang the hopping song his mother taught him:
+
+> Hop on the round one,
+> hop on the flat,
+> never on the green one,
+> the green one's a frog's hat!
+
+And over he went, one stone, two stones, three.
+'''
 
 [[scenes]]
 moment = "Odile the owl leans down from a low branch to look at the lantern, and Fen looks up at her."
 cue = "who is carrying the moon?"
 page = 3
 with = ["fen", "odile", "birch-wood"]
+text = '''
+Something rustled overhead. Two big yellow eyes blinked, and a pair of tiny gold spectacles slid down a beak.
+
+"Dear me," said Odile the owl. She leaned so far off her branch that she was almost upside down. "I counted the stars, and I counted them again, and there is one too many. It is *walking about* in my wood!"
+
+Fen giggled, and the lantern wobbled, and all the shadows wobbled with it.
+
+"It's only me," he said. "I couldn't sleep, so I came to see who else was up."
+
+"I am *always* up," said Odile. "That is the trouble with being an owl. Everybody says good night to me just as I am putting on my spectacles. Now hold still, little one, and tell me: who is carrying the moon?"
+'''
 
 [[scenes]]
 moment = "Fen and Odile sit side by side on a mossy log, with the lantern glowing between them."
 cue = "and neither of them was lonely"
 page = 4
 with = ["fen", "odile", "birch-wood"]
+text = '''
+So they sat down together on a mossy log, and Fen put the lantern between them, where it was warm for both.
+
+Odile told him the names of the stars. Fen told her about the frog and its hat. And neither of them was lonely.
+'''

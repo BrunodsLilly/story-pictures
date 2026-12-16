@@ -1,8 +1,8 @@
 //! Tests that every adapter of a port must pass, fake or real.
 
 use domain::{
-    Cost, Image, ImageFormat, NewAttempt, PictureName, Scene, Session, Sheet, Slug, Story, Subject,
-    SubjectKind,
+    Cost, Image, ImageFormat, NewAttempt, PictureName, RemovedScene, Scene, SceneId, Session,
+    Sheet, Slug, Story, Subject, SubjectKind,
 };
 
 use crate::driven::{Library, PictureStore};
@@ -20,13 +20,19 @@ fn subject(name: &str, description: &str) -> Subject {
     }
 }
 
-fn scene(number: u32, subjects: &[&str]) -> Scene {
+fn id(text: &str) -> SceneId {
+    SceneId::parse(text).unwrap()
+}
+
+fn scene(name: &str, number: u32, subjects: &[&str]) -> Scene {
     Scene {
+        id: id(name),
         number,
         moment: format!("moment {number}"),
         cue: "a “cue” with 'quotes'".into(),
         page: (number == 1).then_some(12),
         subjects: subjects.iter().map(|s| slug(s)).collect(),
+        text: (number == 2).then(|| "Two\n\n> *lines* & 'more'\n".into()),
     }
 }
 
@@ -53,9 +59,14 @@ pub fn library(library: &dyn Library) {
 
     let mut session = Session {
         number: 1,
-        scenes: vec![scene(1, &["owl", "fox"]), scene(2, &["fox"]), scene(3, &[])],
+        scenes: vec![
+            scene("wake", 1, &["owl", "fox"]),
+            scene("run", 2, &["fox"]),
+            scene("rest", 3, &[]),
+        ],
+        removed: vec![],
     };
-    library.save_session(&fox, &session).unwrap();
+    library.save_session(&fox, &session, &[]).unwrap();
     assert_eq!(library.session(&fox, 1).unwrap().as_ref(), Some(&session));
     assert_eq!(library.session(&fox, 2).unwrap(), None);
 
@@ -70,31 +81,58 @@ pub fn library(library: &dyn Library) {
     assert_eq!(library.sheets(&fox).unwrap(), vec![sheet]);
 
     let attempt = |scene| NewAttempt {
-        scene,
+        scene: id(scene),
         file: PictureName::parse("fox/s.png").unwrap(),
         model: "m".into(),
         prompt: "p".into(),
         cost: Cost::micros(50_400),
     };
-    let first = library.add_attempt(&fox, 1, attempt(2)).unwrap();
+    let first = library.add_attempt(&fox, 1, attempt("run")).unwrap();
     assert_eq!((first.number, first.chosen), (1, true));
-    assert_eq!(library.add_attempt(&fox, 1, attempt(2)).unwrap().number, 2);
-    assert_eq!(library.add_attempt(&fox, 1, attempt(1)).unwrap().number, 1);
-    let chosen = || -> Vec<(u32, u32, bool)> {
+    let add = |scene| library.add_attempt(&fox, 1, attempt(scene)).unwrap().number;
+    assert_eq!((add("run"), add("wake")), (2, 1));
+    let attempts = || -> Vec<(String, u32, bool)> {
         let all = library.attempts(&fox, 1).unwrap();
-        all.iter().map(|a| (a.scene, a.number, a.chosen)).collect()
+        let brief = |a: &domain::Attempt| (a.scene.to_string(), a.number, a.chosen);
+        all.iter().map(brief).collect()
     };
-    assert_eq!(chosen(), [(1, 1, true), (2, 1, false), (2, 2, true)]);
-    assert!(library.choose(&fox, 1, 2, 1).unwrap());
-    assert_eq!(chosen(), [(1, 1, true), (2, 1, true), (2, 2, false)]);
-    assert!(!library.choose(&fox, 1, 2, 9).unwrap());
-    assert_eq!(chosen(), [(1, 1, true), (2, 1, true), (2, 2, false)]);
+    let is = |scene: &str, number, chosen| (scene.to_owned(), number, chosen);
+    let wake = is("wake", 1, true);
+    let second = [is("run", 1, false), is("run", 2, true), wake.clone()];
+    let first = [is("run", 1, true), is("run", 2, false), wake];
+    assert_eq!(attempts(), second);
+    assert!(library.choose(&fox, 1, &id("run"), 1).unwrap());
+    assert_eq!(attempts(), first);
+    assert!(!library.choose(&fox, 1, &id("run"), 9).unwrap());
+    assert_eq!(attempts(), first);
 
-    session.scenes.pop();
-    session.scenes[0].moment = "changed".into();
-    library.save_session(&fox, &session).unwrap();
+    // Moving, adding and taking out scenes leaves every attempt where it is.
+    session.scenes = vec![
+        scene("rest", 1, &["fox", "owl"]),
+        scene("eat", 2, &[]),
+        scene("wake", 3, &[]),
+    ];
+    session.removed = vec![RemovedScene {
+        id: id("run"),
+        moment: "it runs".into(),
+        cue: "go".into(),
+    }];
+    library.save_session(&fox, &session, &[]).unwrap();
+    assert_eq!(library.session(&fox, 1).unwrap().as_ref(), Some(&session));
+    assert_eq!(attempts(), first);
+
+    // A renamed scene takes its attempts along.
+    session.scenes = vec![scene("dash", 1, &["fox"])];
+    session.removed.clear();
+    let renamed = [(id("run"), id("dash"))];
+    library.save_session(&fox, &session, &renamed).unwrap();
     assert_eq!(library.session(&fox, 1).unwrap(), Some(session));
-    assert_eq!(library.attempts(&fox, 1).unwrap().len(), 3);
+    let dashes = [
+        is("dash", 1, true),
+        is("dash", 2, false),
+        is("wake", 1, true),
+    ];
+    assert_eq!(attempts(), dashes);
 }
 
 pub fn picture_store(store: &dyn PictureStore) {

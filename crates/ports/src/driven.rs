@@ -1,7 +1,8 @@
 use std::fmt::Display;
 
 use domain::{
-    ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, SizeLimit, Slug, Story,
+    ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, SceneId, Session, Sheet, SizeLimit,
+    Slug, Story,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -62,18 +63,26 @@ pub trait Library: Send + Sync {
     /// Adds or updates the story and its subjects. Never removes a subject.
     fn save_story(&self, story: &Story) -> PortResult<()>;
     fn story(&self, story: &Slug) -> PortResult<Option<Story>>;
-    /// Replaces the session's scene list. Attempts are kept.
-    fn save_session(&self, story: &Slug, session: &Session) -> PortResult<()>;
+    /// Replaces the session's scenes and removed scenes. Attempts are kept, and
+    /// those of a renamed scene move from its first id to its second, which must
+    /// have none. All of it happens or nothing does.
+    fn save_session(
+        &self,
+        story: &Slug,
+        session: &Session,
+        renamed: &[(SceneId, SceneId)],
+    ) -> PortResult<()>;
     fn session(&self, story: &Slug, session: u32) -> PortResult<Option<Session>>;
     /// Sets the subject's current sheet.
     fn save_sheet(&self, story: &Slug, sheet: &Sheet) -> PortResult<()>;
     fn sheets(&self, story: &Slug) -> PortResult<Vec<Sheet>>;
     /// Numbers the attempt within its scene and makes it the chosen one.
     fn add_attempt(&self, story: &Slug, session: u32, attempt: NewAttempt) -> PortResult<Attempt>;
-    /// In order of scene, then attempt.
+    /// In order of scene id, then attempt.
     fn attempts(&self, story: &Slug, session: u32) -> PortResult<Vec<Attempt>>;
     /// Returns false, changing nothing, if there is no such attempt.
-    fn choose(&self, story: &Slug, session: u32, scene: u32, attempt: u32) -> PortResult<bool>;
+    fn choose(&self, story: &Slug, session: u32, scene: &SceneId, attempt: u32)
+    -> PortResult<bool>;
 }
 
 pub trait PictureStore: Send + Sync {

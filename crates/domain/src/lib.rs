@@ -2,18 +2,37 @@
 
 mod cast;
 mod image;
+mod matching;
+mod scene;
 mod story;
 mod values;
 
 pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast};
 pub use image::{Image, ImageFormat, SizeLimit};
-pub use story::{Attempt, NewAttempt, Scene, Session, Sheet, Story, Subject, SubjectKind};
+pub use matching::{Matched, match_scenes};
+pub use scene::{RemovedScene, Scene, SceneId, SceneName, SceneRef, WrittenScene};
+pub use story::{Attempt, NewAttempt, Session, Sheet, Story, Subject, SubjectKind};
 pub use values::{ApiKey, Cost, PictureName, Slug};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DomainError {
     #[error("'{0}' is not a valid short name: use lowercase letters, digits and hyphens")]
     BadSlug(String),
+    #[error(
+        "'{0}' is not a scene: give its number, or its id in lowercase letters, digits and \
+         hyphens with at least one letter or hyphen"
+    )]
+    BadSceneId(String),
+    #[error(
+        "cannot tell if {} in the file is new or an edited version of one that has pictures ({}). \
+         Add that id to it in the file, as in id = \"{}\", or an id of your own if it is new. \
+         Nothing was changed",
+        scene_list(.scenes), id_list(.saved), id_list(&.saved[..1.min(.saved.len())])
+    )]
+    UnclearScenes {
+        scenes: Vec<u32>,
+        saved: Vec<SceneId>,
+    },
     #[error("'{0}' is not a valid picture name")]
     BadPictureName(String),
     #[error("{0} is empty")]
@@ -35,4 +54,14 @@ pub enum DomainError {
     /// Never says what was typed.
     #[error("that is not an API key: it is empty, or has spaces or unusual characters in it")]
     BadApiKey,
+}
+
+fn scene_list(scenes: &[u32]) -> String {
+    let numbers: Vec<_> = scenes.iter().map(|n| format!("scene {n}")).collect();
+    numbers.join(", ")
+}
+
+fn id_list(ids: &[SceneId]) -> String {
+    let ids: Vec<_> = ids.iter().map(SceneId::as_str).collect();
+    ids.join(", ")
 }

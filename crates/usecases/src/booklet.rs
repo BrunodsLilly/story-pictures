@@ -12,14 +12,14 @@ impl MakeBooklet for UseCases {
         let mut pages = Vec::new();
         let mut missing = Vec::new();
         for scene in &loaded.session.scenes {
-            match loaded.chosen(scene.number) {
+            match loaded.chosen(scene) {
                 Some(attempt) => pages.push(BookletPage {
                     scene: scene.number,
                     cue: scene.cue.clone(),
                     page: scene.page,
                     picture: self.pictures.load(&attempt.file)?,
                 }),
-                None => missing.push(scene.number),
+                None => missing.push(scene.name()),
             }
         }
         if !missing.is_empty() {

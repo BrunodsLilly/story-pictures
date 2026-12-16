@@ -9,7 +9,9 @@ use gemini::GeminiPainter;
 use html::HtmlRenderer;
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
-    driving::{DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets},
+    driving::{
+        DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets, ShowScenes,
+    },
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
@@ -37,7 +39,8 @@ pub struct Config {
 pub struct App {
     pub import: Arc<dyn ImportStory>,
     pub sheets: Arc<dyn PrepareSheets>,
-    pub scenes: Arc<dyn DrawScenes>,
+    pub scenes: Arc<dyn ShowScenes>,
+    pub draw: Arc<dyn DrawScenes>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
     pub key: Arc<dyn KeepKey>,
@@ -82,6 +85,7 @@ pub fn start(config: Config) -> PortResult<App> {
         import: app.clone(),
         sheets: app.clone(),
         scenes: app.clone(),
+        draw: app.clone(),
         by_hand: app.clone(),
         booklet: app.clone(),
         key: app,
