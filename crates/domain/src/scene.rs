@@ -92,7 +92,7 @@ pub struct Scene {
     /// The page in the paper book.
     pub page: Option<u32>,
     pub subjects: Vec<Slug>,
-    /// What is read while the picture is shown.
+    /// What is read while the picture is shown, as [`crate::words`] reads it.
     /// Never part of a prompt.
     pub text: Option<String>,
 }

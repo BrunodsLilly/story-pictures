@@ -20,7 +20,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
     driven::KeyStore,
-    driving::{AppError, Imported, SceneState, Selection, SessionState},
+    driving::{AppError, BookletOrder, Edition, Imported, SceneState, Selection, SessionState},
 };
 
 #[derive(Parser)]
@@ -125,11 +125,15 @@ enum Command {
         scene: SceneRef,
         attempt: u32,
     },
-    /// Make the printable booklet
+    /// Make the booklet twice: to print, and to read on a phone or computer
     Book {
         story: String,
         session: u32,
-        /// Where to save it (default: <story>-<session>.html here)
+        /// Leave out the words, even for scenes that have them
+        #[arg(long)]
+        pictures_only: bool,
+        /// Where to save the one to print (default: <story>-<session>.html here).
+        /// The one for a screen goes beside it, with `-screen` in its name
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -252,20 +256,32 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         Command::Book {
             story,
             session,
+            pictures_only,
             out,
         } => {
             let story = Slug::parse(&story)?;
-            let booklet = app.booklet.make(&story, session)?;
-            let out = out.unwrap_or_else(|| format!("{story}-{session}.html").into());
-            fs::write(&out, &booklet.document).map_err(|e| format!("{}: {e}", out.display()))?;
+            let print = out.unwrap_or_else(|| format!("{story}-{session}.html").into());
+            let name = print.file_stem().unwrap_or_default().to_string_lossy();
+            let screen = print.with_file_name(format!("{name}-screen.html"));
+            let make = |edition| {
+                let words = !pictures_only;
+                app.booklet
+                    .make(&story, session, BookletOrder { edition, words })
+            };
+            // Both are made before either is saved, so they always belong together.
+            let booklets = [
+                ("To print, landscape", print, make(Edition::Print)?),
+                ("To read on a screen", screen, make(Edition::Screen)?),
+            ];
+            let (_, _, booklet) = &booklets[0];
             warn_outdated(&booklet.outdated, painter, &story, session);
-            writeln!(
-                around.out,
-                "{} pictures in {}",
-                booklet.pages,
-                out.display()
-            )?;
-            writeln!(around.out, "Open it in a browser and print, landscape.")?;
+            writeln!(around.out, "{} pictures.", booklet.pages)?;
+            for (what, file, booklet) in &booklets {
+                fs::write(file, &booklet.document)
+                    .map_err(|e| format!("{}: {e}", file.display()))?;
+                let size = booklet.document.len().div_ceil(1_000_000);
+                writeln!(around.out, "{what}: {} ({size} MB)", file.display())?;
+            }
         }
     }
     Ok(())

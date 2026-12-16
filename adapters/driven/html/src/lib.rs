@@ -1,42 +1,64 @@
-//! The booklet as one web page: US Letter, landscape, one picture per sheet,
-//! with the cue in small print for the reader.
+//! The booklet as one web page that needs nothing else: `print` for US Letter
+//! paper and `screen` for a phone or a computer.
+
+mod print;
+mod screen;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+use domain::{Block, Line};
 use ports::driven::{Booklet, BookletPage, BookletRenderer, PortResult};
 
 pub struct HtmlRenderer;
 
 impl BookletRenderer for HtmlRenderer {
-    fn render(&self, booklet: &Booklet) -> PortResult<String> {
-        let title = escape(&booklet.title);
-        let session = booklet.session;
-        let mut out = format!(
-            "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
-             <title>{title}, part {session}</title>\n<style>\n{}</style></head><body>\n\
-             <section><h1>{title}</h1><p>Part {session}</p></section>\n",
-            include_str!("booklet.css")
-        );
-        for page in &booklet.pages {
-            out.push_str(&sheet(page));
-        }
-        out.push_str("</body></html>\n");
-        Ok(out)
+    fn print(&self, booklet: &Booklet) -> PortResult<String> {
+        Ok(print::document(booklet))
+    }
+
+    fn screen(&self, booklet: &Booklet) -> PortResult<String> {
+        Ok(screen::document(booklet))
     }
 }
 
-fn sheet(page: &BookletPage) -> String {
-    let place = page
-        .page
-        .map(|p| format!("Book page {p}. "))
-        .unwrap_or_default();
+fn picture(page: &BookletPage) -> String {
     format!(
-        "<section><img alt=\"Picture {n}\" src=\"data:{mime};base64,{data}\">\
-         <footer><div>{place}Turn here at: “{cue}”</div><span>{n}</span></footer></section>\n",
-        n = page.scene,
-        mime = page.picture.format.mime(),
-        data = STANDARD.encode(&page.picture.bytes),
-        cue = escape(page.cue.trim()),
+        "<img alt=\"Picture {}\" src=\"data:{};base64,{}\">",
+        page.number,
+        page.picture.format.mime(),
+        STANDARD.encode(&page.picture.bytes),
     )
+}
+
+fn words(blocks: &[Block]) -> String {
+    let mut out = String::from("<div class=\"words\">");
+    for block in blocks {
+        out.push_str(&match block {
+            Block::Paragraph(text) => format!("<p>{}</p>", line(text)),
+            Block::SetApart(lines) => {
+                let lines: Vec<_> = lines.iter().map(line).collect();
+                format!("<blockquote>{}</blockquote>", lines.join("<br>"))
+            }
+        });
+    }
+    out.push_str("</div>");
+    out
+}
+
+fn line(runs: &Line) -> String {
+    let runs = runs.iter().map(|run| {
+        let text = escape(&run.text);
+        if run.emphasis {
+            format!("<em>{text}</em>")
+        } else {
+            text
+        }
+    });
+    runs.collect()
+}
+
+/// When to turn the page, for a picture without its words.
+fn cue(page: &BookletPage) -> String {
+    format!("Turn here at: “{}”", escape(page.cue.trim()))
 }
 
 fn escape(text: &str) -> String {
@@ -51,24 +73,59 @@ mod tests {
     use super::*;
     use domain::Image;
 
-    #[test]
-    fn one_sheet_per_picture_with_its_cue() {
-        let page = |scene, cue: &str, page| BookletPage {
-            scene,
+    /// A picture alone, one with words, and one with very many.
+    fn booklet() -> Booklet {
+        let page = |number, cue: &str, page, text: &str| BookletPage {
+            number,
             cue: cue.into(),
             page,
+            words: domain::words(text),
             picture: Image::from_bytes(b"<svg/>".to_vec()).unwrap(),
         };
-        let booklet = Booklet {
+        let song = "He said *<b>run</b>* & ran.\n\n> Moon,\n> \"soon\"";
+        Booklet {
             title: "Fox & <Owl>".into(),
             session: 2,
-            pages: vec![page(1, "hello <there>", Some(12)), page(2, "bye", None)],
-        };
-        let html = HtmlRenderer.render(&booklet).unwrap();
-        assert_eq!(html.matches("<section>").count(), 3);
+            pages: vec![
+                page(1, "hello <there>", Some(12), ""),
+                page(2, "bye", Some(13), song),
+                page(3, "the end", None, &"many words ".repeat(60)),
+                page(4, "really", None, &"many words ".repeat(300)),
+            ],
+        }
+    }
+
+    const SONG: &str = "<div class=\"words\"><p>He said <em>&lt;b&gt;run&lt;/b&gt;</em> &amp; ran.</p>\
+         <blockquote>Moon,<br>&quot;soon&quot;</blockquote></div>";
+
+    #[test]
+    fn on_paper_the_words_go_where_they_fit() {
+        let html = HtmlRenderer.print(&booklet()).unwrap();
+        assert_eq!(html.matches("<section").count(), 5);
         assert!(html.contains("<h1>Fox &amp; &lt;Owl&gt;</h1>"));
+        for layout in ["title", "alone", "under", "beside", "long"] {
+            let section = format!("<section class=\"{layout}\">");
+            assert_eq!(html.matches(&section).count(), 1, "{layout}");
+        }
         assert!(html.contains("Book page 12. Turn here at: “hello &lt;there&gt;”"));
-        assert!(html.contains("<div>Turn here at: “bye”</div>"));
         assert!(html.contains("src=\"data:image/svg+xml;base64,PHN2Zy8+\""));
+        assert!(html.contains(SONG));
+        assert!(html.contains("<footer><div>Book page 13.</div><span>2</span></footer>"));
+        // The words say when to turn.
+        assert!(!html.contains("“bye”"));
+    }
+
+    #[test]
+    fn on_screen_there_is_a_page_for_each_picture_and_no_way_to_the_network() {
+        let html = HtmlRenderer.screen(&booklet()).unwrap();
+        assert_eq!(html.matches("<section").count(), 5);
+        assert_eq!(html.matches("<section class=\"told\">").count(), 3);
+        assert!(html.contains("Turn here at: “hello &lt;there&gt;”"));
+        assert!(html.contains(SONG));
+        assert!(html.contains("content=\"default-src 'none'; img-src data:;"));
+        for id in ["back", "next", "smaller", "larger", "place"] {
+            assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
+        }
+        assert!(!html.contains("http://") && !html.contains("https://"));
     }
 }

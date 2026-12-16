@@ -8,8 +8,8 @@ use fakes::{
     CuttingShrinker, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter,
 };
 use ports::driving::{
-    AppError, Draft, DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets,
-    Selection, ShowScenes,
+    AppError, BookletOrder, Draft, DrawByHand, DrawScenes, Edition, ImportStory, KeepKey,
+    MakeBooklet, PrepareSheets, Selection, ShowScenes,
 };
 
 use crate::UseCases;
@@ -29,6 +29,11 @@ fn at(number: u32) -> SceneRef {
 fn numbers(scenes: &[SceneName]) -> Vec<u32> {
     scenes.iter().map(|s| s.number).collect()
 }
+
+const PRINT: BookletOrder = BookletOrder {
+    edition: Edition::Print,
+    words: true,
+};
 
 fn image(text: &str) -> Image {
     Image::from_bytes(format!("<svg>{text}</svg>").into_bytes()).unwrap()
@@ -143,14 +148,15 @@ fn the_booklet_waits_for_every_scene() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
     app.draw(&tale, 1, &at(2)).unwrap();
-    let error = app.make(&tale, 1).unwrap_err();
+    let error = app.make(&tale, 1, PRINT).unwrap_err();
     assert_eq!(error.to_string(), "not drawn yet: scene 1, scene 3");
     app.draw(&tale, 1, &at(1)).unwrap();
     app.draw(&tale, 1, &at(3)).unwrap();
-    let booklet = app.make(&tale, 1).unwrap();
+    let booklet = app.make(&tale, 1, PRINT).unwrap();
     assert_eq!(booklet.pages, 3);
     let lines: Vec<_> = booklet.document.lines().collect();
-    assert_eq!(lines, ["Tale 1", "1 cue 1", "2 cue 2", "3 cue 3"]);
+    assert_eq!(lines[0], "print: Tale 1");
+    assert!(lines[3].starts_with("3 cue 3, "), "{lines:?}");
     assert!(booklet.outdated.is_empty());
 }
 
@@ -168,9 +174,9 @@ fn changed_words_are_reported_and_not_redrawn_by_themselves() {
     let plan = app.plan(&tale, 1, Selection::Missing).unwrap();
     assert!(plan.scenes.is_empty());
     assert_eq!(numbers(&plan.outdated), [2]);
-    assert_eq!(numbers(&app.make(&tale, 1).unwrap().outdated), [2]);
+    assert_eq!(numbers(&app.make(&tale, 1, PRINT).unwrap().outdated), [2]);
     app.draw(&tale, 1, &at(2)).unwrap();
-    assert!(app.make(&tale, 1).unwrap().outdated.is_empty());
+    assert!(app.make(&tale, 1, PRINT).unwrap().outdated.is_empty());
 }
 
 #[test]
@@ -397,7 +403,7 @@ fn a_scene_taken_out_keeps_its_pictures_and_gets_them_back() {
     without.scenes.remove(1);
     let told = app.import(without).unwrap();
     assert_eq!(told.removed, [id("cue-2")]);
-    assert_eq!(app.make(&tale, 1).unwrap().pages, 2);
+    assert_eq!(app.make(&tale, 1, PRINT).unwrap().pages, 2);
     assert_eq!(
         app.scenes(&tale, 1).unwrap().removed[0].moment,
         "runs".to_owned()
@@ -452,20 +458,33 @@ fn ids_written_into_the_file_later_keep_the_pictures() {
 }
 
 #[test]
-fn the_words_are_kept_and_never_make_a_picture_outdated() {
+fn the_words_go_in_the_booklet_and_never_make_a_picture_outdated() {
     let (app, painter) = app(PretendPainter::default());
     let tale = ready(&app);
-    app.draw(&tale, 1, &at(1)).unwrap();
+    for scene in 1..=3 {
+        app.draw(&tale, 1, &at(scene)).unwrap();
+    }
     let mut told = draft();
-    told.scenes[0].text = Some("Once.\n\n> la la\n".into());
+    told.scenes[0].text = Some("Once.\n\n> la la\n\nTwice.".into());
     told.scenes[1].text = Some("  \n".into());
-    app.import(told.clone()).unwrap();
-    let state = app.scenes(&tale, 1).unwrap();
-    assert_eq!(state.scenes[0].scene.text, told.scenes[0].text);
-    assert_eq!(state.scenes[1].scene.text, None);
-    assert!(!state.scenes[0].outdated);
+    app.import(told).unwrap();
+
+    let make = |edition, words| {
+        let order = BookletOrder { edition, words };
+        app.make(&tale, 1, order).unwrap()
+    };
+    let booklet = make(Edition::Screen, true);
+    assert!(booklet.document.starts_with("screen: Tale 1\n"));
+    assert_eq!(booklet.document.matches("3 blocks of words").count(), 1);
+    assert_eq!(booklet.document.matches("blocks of words").count(), 1);
+    assert!(booklet.outdated.is_empty());
+    assert!(
+        !make(Edition::Print, false)
+            .document
+            .contains("blocks of words")
+    );
     app.draw(&tale, 1, &at(1)).unwrap();
-    assert!(!painter.requests()[1].prompt.contains("la la"));
+    assert!(!painter.requests()[3].prompt.contains("la la"));
 }
 
 /// A PNG as far as the fakes can tell.
@@ -505,4 +524,31 @@ fn a_sheet_that_cannot_be_opened_is_never_sent() {
     assert!(error.contains("sheet for fox"), "{error}");
     assert!(error.contains("Nothing was sent"), "{error}");
     assert!(painter.requests().is_empty());
+}
+
+#[test]
+fn booklets_get_smaller_copies_and_a_smaller_one_for_a_screen() {
+    let (app, _) = app(PretendPainter::default());
+    let tale = ready(&app);
+    let big = png(3_000_000);
+    for scene in 1..=3 {
+        let picture = match scene {
+            3 => b"\x89PNG\r\n\x1a\n broken".to_vec(),
+            _ => big.bytes.clone(),
+        };
+        app.accept(&tale, 1, &at(scene), picture).unwrap();
+    }
+    let sizes = |edition| {
+        let order = BookletOrder {
+            edition,
+            words: true,
+        };
+        app.make(&tale, 1, order).unwrap().document
+    };
+    assert!(sizes(Edition::Print).contains("1 cue 1, 1500000 bytes"));
+    assert!(sizes(Edition::Screen).contains("1 cue 1, 400000 bytes"));
+    // One that cannot be shrunk still goes in.
+    assert!(sizes(Edition::Screen).contains("3 cue 3, 15 bytes"));
+    let saved = app.library.attempts(&tale, 1).unwrap().remove(0);
+    assert!(app.pictures.load(&saved.file).unwrap() == big);
 }

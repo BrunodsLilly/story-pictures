@@ -164,6 +164,22 @@ pub trait DrawByHand: Send + Sync {
     ) -> AppResult<NewPicture>;
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edition {
+    /// For US Letter paper, landscape.
+    Print,
+    /// For a phone or a computer.
+    Screen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookletOrder {
+    pub edition: Edition,
+    /// Whether to show the words of the scenes that have any.
+    pub words: bool,
+}
+
+/// One HTML page that needs no other file and no network.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FinishedBooklet {
     pub document: String,
@@ -173,5 +189,5 @@ pub struct FinishedBooklet {
 }
 
 pub trait MakeBooklet: Send + Sync {
-    fn make(&self, story: &Slug, session: u32) -> AppResult<FinishedBooklet>;
+    fn make(&self, story: &Slug, session: u32, order: BookletOrder) -> AppResult<FinishedBooklet>;
 }

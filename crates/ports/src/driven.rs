@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
 use domain::{
-    ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, SceneId, Session, Sheet, SizeLimit,
-    Slug, Story,
+    ApiKey, Attempt, Block, Cost, Image, NewAttempt, PictureName, SceneId, Session, Sheet,
+    SizeLimit, Slug, Story,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -94,9 +94,12 @@ pub trait PictureStore: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookletPage {
-    pub scene: u32,
+    pub number: u32,
     pub cue: String,
+    /// The page in the paper book.
     pub page: Option<u32>,
+    /// What is read while the picture is shown. Empty for a picture alone.
+    pub words: Vec<Block>,
     pub picture: Image,
 }
 
@@ -107,7 +110,10 @@ pub struct Booklet {
     pub pages: Vec<BookletPage>,
 }
 
+/// Each is one document that needs no other file and no network.
 pub trait BookletRenderer: Send + Sync {
-    /// One printable document that needs no other file.
-    fn render(&self, booklet: &Booklet) -> PortResult<String>;
+    /// For US Letter paper, landscape.
+    fn print(&self, booklet: &Booklet) -> PortResult<String>;
+    /// For a phone or a computer: one picture at a time.
+    fn screen(&self, booklet: &Booklet) -> PortResult<String>;
 }

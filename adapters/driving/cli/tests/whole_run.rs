@@ -80,8 +80,21 @@ fn from_story_file_to_booklet_with_pretend_pictures() {
     assert!(told.contains("scene 2 (one-stone-two-stones)"), "{told}");
     run.pretend(&["book", "lantern-fox", "1"]);
 
-    let html = std::fs::read_to_string(run.dir.path().join("lantern-fox-1.html")).unwrap();
-    assert_eq!(html.matches("<img ").count(), 4);
+    let read = |name: &str| std::fs::read_to_string(run.dir.path().join(name)).unwrap();
+    for name in ["lantern-fox-1.html", "lantern-fox-1-screen.html"] {
+        let html = read(name);
+        assert_eq!(html.matches("<img ").count(), 4);
+        assert!(html.contains("held the lantern <em>high</em>"));
+        assert!(html.contains("<blockquote>Hop on the round one,<br>"));
+        assert!(!html.contains("Turn here at"));
+    }
+    let only = ["book", "lantern-fox", "1", "--pictures-only", "--out"];
+    run.pretend(&[&only[..], &["bare.html"]].concat());
+    for name in ["bare.html", "bare-screen.html"] {
+        let html = read(name);
+        assert_eq!(html.matches("Turn here at").count(), 4);
+        assert!(!html.contains("held the lantern"));
+    }
     assert!(
         run.fails(&["--painter", "pretend", "book", "nobody", "1"])
             .contains("no story called nobody")

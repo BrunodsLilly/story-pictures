@@ -3,20 +3,26 @@
 Rust core with ports and adapters. Three apps will share it: command line (now), web (axum), iPhone (SwiftUI over UniFFI).
 
 ## Layout
-- `crates/` is the inside: `domain` (types, rules), `prompts`, `ports` (`driving` and `driven` traits), `usecases` (implements driving by calling driven). No disk, network, processes or environment, and no outside crates except `thiserror`.
+- `crates/` is the inside: `domain` (types, rules, matching scenes, reading the marks in the words), `prompts`, `ports` (`driving` and `driven` traits), `usecases` (implements driving by calling driven). No disk, network, processes or environment, and no outside crates except `thiserror`.
 - `adapters/driving/` calls driving ports and holds no logic: `cli` (binary `story`).
-- `adapters/driven/` implements driven ports: `sqlite`, `files`, `html`, `gemini` (Nano Banana 3 over HTTPS), `keychain` (the API key on a Mac), `fakes`. They never use each other.
+- `adapters/driven/` implements driven ports: `sqlite`, `files`, `html` (one page for paper, one for a screen), `shrink` (smaller copies of pictures), `gemini` (Nano Banana 3 over HTTPS), `keychain` (the API key on a Mac), `fakes`. They never use each other.
 - `bootstrap` is the only crate that knows the driven adapters.
-- `xtask` enforces all this. A new crate needs a line in `allowed()` in `xtask/src/main.rs`. `RESERVED` there keeps `ureq` to `gemini` and `security-framework` to `keychain`.
+- `xtask` enforces all this. A new crate needs a line in `allowed()` in `xtask/src/main.rs`. `RESERVED` there keeps `ureq` to `gemini`, `security-framework` to `keychain` and `image` to `shrink`.
 
 Not built yet: `pacing`, and the plan, check and page-photo steps; then `web`, `ffi` and `ios/`. Crate names have no `story-` prefix, and none may be called `core`.
+
+Known gap: the use cases refuse unapproved sheets, but only `cli` asks for a yes to the cost. `DrawScenes::draw` spends without a plan having been shown. Close this before anything but a person at the command line can call it.
 
 ## Rules that must hold
 - Prompts come only from `prompts`, with descriptions word for word. Every scene is drawn from approved sheets, never from another scene.
 - Sheets fix how the cast looks, never pose or expression; those come from the scene, whose own words win. Keep the fixed wording general: it must also suit a sleeping scene and one with only a place.
+- Pictures belong to a scene's id, never to its number, which is only its place now. `domain::match_scenes` finds a written scene among the saved ones. When it cannot be sure and a picture is at stake, it fails and nothing is saved: never make it guess. Anything that may run later, such as a suggested `story use` or the steps after a plan, names the scene by id.
+- A scene that leaves the story keeps its attempts and files.
+- The words read aloud (`Scene::text`) never go into a prompt. `domain::words` is the only reader of their marks; adapters get blocks and escape them.
 - Only the user's words (moment, subjects, style) make a picture outdated, not ours. To change the fixed wording in `prompts`, copy `CURRENT` into `EARLIER` first, and never edit an earlier one. If the layout changes too, keep the old layout for the earlier wordings.
 - At most 4 characters, and 10 sheets for places and things, in one picture (`domain::cast`).
 - Save the picture file first, then its record. Never overwrite a picture: a redo is a new attempt.
+- Saved pictures and sheets are never made smaller. Copies are, when sent or put in a booklet, through the `Shrinker` port. The limit for a sheet is in `gemini`, those for booklets in `usecases::booklet`, and the reasons in the README.
 - The database stores picture names relative to the store, never full paths.
 - Show the cost before spending. Changed scenes are reported, never redrawn by themselves.
 - Never retry a paid request automatically. An error message says whether the request may have been charged; only a failed connection or an HTTP error is sure to be free.

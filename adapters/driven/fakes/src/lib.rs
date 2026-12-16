@@ -12,13 +12,28 @@ use ports::driven::{Booklet, BookletRenderer, PortError, PortResult, Shrinker};
 /// Renders a booklet as plain lines, for tests.
 pub struct PlainRenderer;
 
-impl BookletRenderer for PlainRenderer {
-    fn render(&self, booklet: &Booklet) -> PortResult<String> {
-        let mut out = format!("{} {}\n", booklet.title, booklet.session);
+impl PlainRenderer {
+    fn render(name: &str, booklet: &Booklet) -> PortResult<String> {
+        let mut out = format!("{name}: {} {}\n", booklet.title, booklet.session);
         for page in &booklet.pages {
-            out.push_str(&format!("{} {}\n", page.scene, page.cue));
+            let size = page.picture.bytes.len();
+            out.push_str(&format!("{} {}, {size} bytes", page.number, page.cue));
+            if !page.words.is_empty() {
+                out.push_str(&format!(", {} blocks of words", page.words.len()));
+            }
+            out.push('\n');
         }
         Ok(out)
+    }
+}
+
+impl BookletRenderer for PlainRenderer {
+    fn print(&self, booklet: &Booklet) -> PortResult<String> {
+        Self::render("print", booklet)
+    }
+
+    fn screen(&self, booklet: &Booklet) -> PortResult<String> {
+        Self::render("screen", booklet)
     }
 }
 

@@ -6,6 +6,7 @@ mod matching;
 mod scene;
 mod story;
 mod values;
+mod words;
 
 pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast};
 pub use image::{Image, ImageFormat, SizeLimit};
@@ -13,6 +14,7 @@ pub use matching::{Matched, match_scenes};
 pub use scene::{RemovedScene, Scene, SceneId, SceneName, SceneRef, WrittenScene};
 pub use story::{Attempt, NewAttempt, Session, Sheet, Story, Subject, SubjectKind};
 pub use values::{ApiKey, Cost, PictureName, Slug};
+pub use words::{Block, Line, Run, words};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DomainError {
