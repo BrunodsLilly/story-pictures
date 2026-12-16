@@ -18,11 +18,13 @@ html = { path = "adapters/driven/html" }
 fakes = { path = "adapters/driven/fakes" }
 gemini = { path = "adapters/driven/gemini" }
 keychain = { path = "adapters/driven/keychain" }
+shrink = { path = "adapters/driven/shrink" }
 bootstrap = { path = "bootstrap" }
 
 base64 = "0.23"
 cargo_metadata = "0.23"
 clap = { version = "4", features = ["derive", "env"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 rpassword = "7"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
@@ -40,3 +42,10 @@ unsafe_code = "forbid"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
+
+# Pictures are decoded and shrunk in development builds too, where this is the
+# difference between a moment and a minute.
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev.package.shrink]
+opt-level = 3

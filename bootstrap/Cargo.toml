@@ -13,6 +13,7 @@ files.workspace = true
 gemini.workspace = true
 html.workspace = true
 ports.workspace = true
+shrink.workspace = true
 sqlite.workspace = true
 usecases.workspace = true
 

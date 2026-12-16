@@ -11,6 +11,7 @@ use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
     driving::{DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets},
 };
+use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
 use usecases::UseCases;
 
@@ -72,6 +73,7 @@ pub fn start(config: Config) -> PortResult<App> {
     let app = Arc::new(UseCases {
         library: Arc::new(SqliteLibrary::open(&home.join("library.db"))?),
         pictures: Arc::new(PictureFolder::new(pictures.clone())),
+        shrinker: Arc::new(JpegShrinker),
         painter,
         renderer: Arc::new(HtmlRenderer),
         keys: config.keys,

@@ -57,6 +57,14 @@ impl std::fmt::Debug for Image {
     }
 }
 
+/// The most that one picture may measure and weigh for some use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeLimit {
+    /// In pixels, for the longer side.
+    pub long_side: u32,
+    pub bytes: usize,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

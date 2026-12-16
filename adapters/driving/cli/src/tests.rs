@@ -155,3 +155,66 @@ fn drawing_needs_a_named_painter() {
     }
     assert!(desk.google.received().is_empty());
 }
+
+/// As heavy as the sheets that image models make: 5 to 7 MB.
+fn heavy_png() -> Vec<u8> {
+    let mut seed = 7_u32;
+    let picture = image::RgbImage::from_fn(1_600, 1_300, |_, _| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let [a, b, c, _] = seed.to_be_bytes();
+        image::Rgb([a, b, c])
+    });
+    let mut bytes = io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+#[test]
+fn a_scene_full_of_heavy_sheets_fits_in_one_request() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let desk = Desk::new(StandIn::drawing(PICTURE));
+    let sheet = heavy_png();
+    assert!((5_000_000..7_000_000).contains(&sheet.len()));
+    let mut story =
+        "story = \"crowd\"\ntitle = \"Crowd\"\nstyle = \"ink\"\nsession = 1\n".to_owned();
+    let names = ["ann", "bob", "cat", "dan", "hill", "lake", "barn"];
+    for (i, name) in names.iter().enumerate() {
+        fs::write(desk.dir.path().join(format!("{name}.png")), &sheet).unwrap();
+        let kind = if i < 4 { "character" } else { "place" };
+        story += &format!(
+            "[[subjects]]\nid = \"{name}\"\nname = \"{name}\"\nkind = \"{kind}\"\n\
+             description = \"d\"\nsheet = \"{name}.png\"\n"
+        );
+    }
+    story += &format!("[[scenes]]\nmoment = \"All meet.\"\ncue = \"hello\"\nwith = {names:?}\n");
+    let file = desk.dir.path().join("crowd.toml");
+    fs::write(&file, story).unwrap();
+    desk.story(&["import", file.to_str().unwrap()], "").unwrap();
+    desk.story(&[&["approve", "crowd"], &names[..]].concat(), "")
+        .unwrap();
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+    desk.gemini(&["draw", "crowd", "1", "--yes"], "").unwrap();
+
+    let received = desk.google.received();
+    assert_eq!(received.len(), 1);
+    // Even these, the hardest to compress, take less than half of the 20 MB.
+    let size = received[0].body.to_string().len();
+    assert!(size < 10_000_000, "{size}");
+    let sent = &received[0].body["input"].as_array().unwrap()[1..];
+    assert_eq!(sent.len(), names.len());
+    for item in sent {
+        assert_eq!(item["mime_type"], "image/jpeg");
+        let copy = STANDARD.decode(item["data"].as_str().unwrap()).unwrap();
+        let copy = image::load_from_memory(&copy).unwrap();
+        assert!(copy.width().max(copy.height()) <= 1_536);
+    }
+    // The saved sheets are whole, and still approved.
+    for name in names {
+        let saved = format!("pictures/crowd/sheets/{name}.png");
+        assert!(fs::read(desk.dir.path().join(saved)).unwrap() == sheet);
+    }
+    let told = desk.story(&["import", file.to_str().unwrap()], "").unwrap();
+    assert!(!told.contains("approve"), "{told}");
+}

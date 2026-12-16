@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use domain::{Cost, Image, ImageFormat};
+use domain::{Cost, Image, ImageFormat, SizeLimit};
 use ports::driven::{PaintRequest, Painter, Painting, PortError, PortResult};
 
 /// Draws a labelled placeholder card, so the whole app can run for free.
@@ -42,6 +42,13 @@ impl Painter for PretendPainter {
 
     fn estimate(&self, _sheets: usize) -> Cost {
         self.cost
+    }
+
+    fn sheet_limit(&self) -> SizeLimit {
+        SizeLimit {
+            long_side: 1_000,
+            bytes: 100_000,
+        }
     }
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {

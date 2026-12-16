@@ -3,7 +3,9 @@ use std::sync::Arc;
 use domain::{
     Cost, Image, NewAttempt, PictureName, Scene, Session, Slug, Story, Subject, SubjectKind,
 };
-use fakes::{MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter};
+use fakes::{
+    CuttingShrinker, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter,
+};
 use ports::driving::{
     AppError, Draft, DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets,
     Selection,
@@ -24,6 +26,7 @@ fn app(painter: PretendPainter) -> (UseCases, Arc<PretendPainter>) {
     let app = UseCases {
         library: Arc::new(MemoryLibrary::default()),
         pictures: Arc::new(MemoryPictures::default()),
+        shrinker: Arc::new(CuttingShrinker),
         painter: Some(painter.clone()),
         renderer: Arc::new(PlainRenderer),
         keys: Arc::new(MemoryKeys::default()),
@@ -311,4 +314,43 @@ fn a_later_session_can_use_earlier_characters() {
     app.import(next).unwrap();
     let plan = app.plan(&tale, 2, Selection::Missing).unwrap();
     assert_eq!(plan.scenes, [1, 2, 3]);
+}
+
+/// A PNG as far as the fakes can tell.
+fn png(bytes: usize) -> Image {
+    let mut data = PNG.to_vec();
+    data.resize(bytes, b'x');
+    Image::from_bytes(data).unwrap()
+}
+
+#[test]
+fn big_sheets_are_sent_smaller_and_stay_approved_and_whole() {
+    use ports::driven::Painter;
+    let (app, painter) = app(PretendPainter::default());
+    let tale = slug("tale");
+    let mut heavy = draft();
+    heavy.sheets[0].1 = png(6_000_000);
+    app.import(heavy.clone()).unwrap();
+    app.approve(&tale, &slug("fox")).unwrap();
+    app.draw(&tale, 1, 1).unwrap();
+    let sent = &painter.requests()[0].sheets[0];
+    assert_eq!(sent.bytes.len(), painter.sheet_limit().bytes);
+
+    let sheet = app.library.sheets(&tale).unwrap().remove(0);
+    assert!(sheet.approved);
+    assert!(app.pictures.load(&sheet.file).unwrap() == heavy.sheets[0].1);
+    assert!(app.import(heavy).unwrap().is_empty());
+}
+
+#[test]
+fn a_sheet_that_cannot_be_opened_is_never_sent() {
+    let (app, painter) = app(PretendPainter::default());
+    let mut bad = draft();
+    bad.sheets[0].1 = image("broken");
+    app.import(bad).unwrap();
+    app.approve(&slug("tale"), &slug("fox")).unwrap();
+    let error = app.draw(&slug("tale"), 1, 1).unwrap_err().to_string();
+    assert!(error.contains("sheet for fox"), "{error}");
+    assert!(error.contains("Nothing was sent"), "{error}");
+    assert!(painter.requests().is_empty());
 }

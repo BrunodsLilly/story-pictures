@@ -14,6 +14,8 @@ pub enum AppError {
     NotDrawn(Vec<u32>),
     #[error("no painter was chosen")]
     NoPainter,
+    #[error("the sheet for {subject} cannot be opened. Nothing was sent ({cause})")]
+    UnusableSheet { subject: Slug, cause: PortError },
     #[error("not a PNG, JPEG or WebP picture")]
     NotAPicture,
 }

@@ -223,3 +223,17 @@ fn sheets_gemini_cannot_take_are_caught_before_sending() {
     assert!(huge.to_string().contains("too big together"), "{huge}");
     assert!(server.received().is_empty());
 }
+
+#[test]
+fn the_most_sheets_a_scene_may_have_fit_in_one_request() {
+    let server = StandIn::drawing(JPEG);
+    let painter = painter(server.url());
+    let heaviest = "x".repeat(painter.sheet_limit().bytes - PNG.len());
+    let most = domain::MAX_CHARACTERS + domain::MAX_OBJECT_SHEETS;
+    let request = PaintRequest {
+        prompt: "a fox ".repeat(10_000),
+        sheets: vec![sheet(PNG, &heaviest); most],
+    };
+    painter.paint(&request).unwrap();
+    assert_eq!(server.received().len(), 1);
+}

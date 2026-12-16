@@ -6,7 +6,7 @@ mod story;
 mod values;
 
 pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast};
-pub use image::{Image, ImageFormat};
+pub use image::{Image, ImageFormat, SizeLimit};
 pub use story::{Attempt, NewAttempt, Scene, Session, Sheet, Story, Subject, SubjectKind};
 pub use values::{ApiKey, Cost, PictureName, Slug};
 

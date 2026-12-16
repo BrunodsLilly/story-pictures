@@ -35,7 +35,17 @@ impl DrawScenes for UseCases {
         let (cast, prompt) = loaded.ready(scene)?;
         let mut sheets = Vec::new();
         for sheet in cast.iter().filter_map(|m| m.sheet) {
-            sheets.push(self.pictures.load(&sheet.file)?);
+            // Only the copy that is sent gets smaller. The saved sheet, and its
+            // approval, stay as they are.
+            let saved = self.pictures.load(&sheet.file)?;
+            let smaller = self
+                .shrinker
+                .shrink(&saved, painter.sheet_limit())
+                .map_err(|cause| AppError::UnusableSheet {
+                    subject: sheet.subject.clone(),
+                    cause,
+                })?;
+            sheets.push(smaller.unwrap_or(saved));
         }
         let request = PaintRequest { prompt, sheets };
         let painting = painter.paint(&request)?;

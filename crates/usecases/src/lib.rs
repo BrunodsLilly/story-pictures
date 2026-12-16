@@ -12,13 +12,14 @@ use std::sync::Arc;
 
 use domain::{Attempt, CastMember, Cost, Image, NewAttempt, Session, Sheet, Slug, Story};
 use ports::{
-    driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore},
+    driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore, Shrinker},
     driving::{AppError, AppResult, Selection},
 };
 
 pub struct UseCases {
     pub library: Arc<dyn Library>,
     pub pictures: Arc<dyn PictureStore>,
+    pub shrinker: Arc<dyn Shrinker>,
     /// None when the user did not say who draws. Then nothing can be spent.
     pub painter: Option<Arc<dyn Painter>>,
     pub renderer: Arc<dyn BookletRenderer>,

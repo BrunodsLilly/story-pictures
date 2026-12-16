@@ -24,11 +24,13 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("gemini", &["domain", "ports"]),
         ("html", &["domain", "ports"]),
         ("keychain", &["domain", "ports"]),
+        ("shrink", &["domain", "ports"]),
         ("sqlite", &["domain", "ports"]),
         (
             "bootstrap",
             &[
-                "fakes", "files", "gemini", "html", "keychain", "ports", "sqlite", "usecases",
+                "fakes", "files", "gemini", "html", "keychain", "ports", "shrink", "sqlite",
+                "usecases",
             ],
         ),
         ("cli", &["bootstrap", "domain", "ports"]),
@@ -36,9 +38,13 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
     ])
 }
 
-/// Outside crates that only one crate may use, so that the network and the
-/// Keychain each have a single way in.
-const RESERVED: &[(&str, &str)] = &[("ureq", "gemini"), ("security-framework", "keychain")];
+/// Outside crates that only one crate may use, so that the network, the Keychain
+/// and the decoding of pictures each have a single way in.
+const RESERVED: &[(&str, &str)] = &[
+    ("image", "shrink"),
+    ("security-framework", "keychain"),
+    ("ureq", "gemini"),
+];
 
 fn main() -> ExitCode {
     let ok = match std::env::args().nth(1).as_deref() {

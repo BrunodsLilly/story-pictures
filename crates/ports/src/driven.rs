@@ -1,6 +1,8 @@
 use std::fmt::Display;
 
-use domain::{ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
+use domain::{
+    ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, SizeLimit, Slug, Story,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -34,6 +36,9 @@ pub trait Painter: Send + Sync {
     fn ready(&self) -> PortResult<()>;
     /// What one picture should cost, before it is drawn.
     fn estimate(&self, sheets: usize) -> Cost;
+    /// The most one sheet should be, so that a request with every sheet a scene
+    /// may have still fits.
+    fn sheet_limit(&self) -> SizeLimit;
     /// Asks once. Never tries again by itself, because the first try may have
     /// been charged.
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;
@@ -45,6 +50,12 @@ pub trait KeyStore: Send + Sync {
     /// Replaces any earlier key.
     fn save(&self, key: &ApiKey) -> PortResult<()>;
     fn load(&self) -> PortResult<Option<ApiKey>>;
+}
+
+pub trait Shrinker: Send + Sync {
+    /// A smaller copy that fits the limit, or None if the picture already does.
+    /// A drawing (SVG) has no pixels to lose, so it always fits.
+    fn shrink(&self, image: &Image, limit: SizeLimit) -> PortResult<Option<Image>>;
 }
 
 pub trait Library: Send + Sync {

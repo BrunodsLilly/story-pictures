@@ -15,7 +15,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use domain::{ApiKey, Cost, ImageFormat};
+use domain::{ApiKey, Cost, ImageFormat, SizeLimit};
 use ports::driven::{KeyStore, PaintRequest, Painter, Painting, PortError, PortResult};
 use serde_json::json;
 use ureq::http::HeaderValue;
@@ -30,6 +30,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// The most one request may hold, prompt and sheets together:
 /// <https://ai.google.dev/gemini-api/docs/image-understanding>
 const LARGEST_REQUEST: usize = 20_000_000;
+/// Our own choice, because Google names no size. Every sheet is read as 1,120
+/// tokens however large it is (`prices::SHEET_TOKENS`), so more pixels than this
+/// would add nothing. Fourteen sheets of this weight, the most a scene may have,
+/// come to 18.7 MB once encoded, which still fits in `LARGEST_REQUEST`.
+const LARGEST_SHEET: SizeLimit = SizeLimit {
+    long_side: 1_536,
+    bytes: 1_000_000,
+};
 /// Far above any 2K picture. It only stops a runaway reply.
 const LARGEST_REPLY: u64 = 100_000_000;
 
@@ -84,6 +92,10 @@ impl Painter for GeminiPainter {
 
     fn estimate(&self, sheets: usize) -> Cost {
         prices::estimate(sheets)
+    }
+
+    fn sheet_limit(&self) -> SizeLimit {
+        LARGEST_SHEET
     }
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {
