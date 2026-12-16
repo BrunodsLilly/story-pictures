@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::{
-    ApiKey, Attempt, Image, NewAttempt, PictureName, SceneId, Session, Sheet, Slug, Story,
+    ApiKey, Attempt, Image, NewAttempt, PictureName, Provider, SceneId, Session, Sheet, Slug, Story,
 };
 use ports::driven::{KeyStore, Library, PictureStore, PortError, PortResult};
 
@@ -141,17 +141,18 @@ fn sort(attempts: &mut [Attempt]) {
 }
 
 #[derive(Default)]
-pub struct MemoryKeys(Mutex<Option<ApiKey>>);
+pub struct MemoryKeys(Mutex<HashMap<Provider, ApiKey>>);
 
 impl KeyStore for MemoryKeys {
-    fn save(&self, key: &ApiKey) -> PortResult<()> {
-        *self.0.lock().expect("a test panicked while saving") = Some(key.clone());
+    fn save(&self, provider: &Provider, key: &ApiKey) -> PortResult<()> {
+        let mut keys = self.0.lock().expect("a test panicked while saving");
+        keys.insert(provider.clone(), key.clone());
         Ok(())
     }
 
-    fn load(&self) -> PortResult<Option<ApiKey>> {
-        let key = self.0.lock().expect("a test panicked while saving");
-        Ok(key.clone())
+    fn load(&self, provider: &Provider) -> PortResult<Option<ApiKey>> {
+        let keys = self.0.lock().expect("a test panicked while saving");
+        Ok(keys.get(provider).cloned())
     }
 }
 

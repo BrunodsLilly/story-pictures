@@ -30,8 +30,8 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         (
             "bootstrap",
             &[
-                "fakes", "files", "gemini", "html", "keychain", "person", "ports", "shrink",
-                "sqlite", "usecases",
+                "domain", "fakes", "files", "gemini", "html", "keychain", "person", "ports",
+                "shrink", "sqlite", "usecases",
             ],
         ),
         ("cli", &["bootstrap", "domain", "ports"]),

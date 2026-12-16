@@ -1,11 +1,11 @@
 //! Tests that every adapter of a port must pass, fake or real.
 
 use domain::{
-    Cost, Image, ImageFormat, NewAttempt, PictureName, RemovedScene, Scene, SceneId, Session,
-    Sheet, Slug, Story, Subject, SubjectKind,
+    ApiKey, Cost, Image, ImageFormat, NewAttempt, PictureName, Provider, RemovedScene, Scene,
+    SceneId, Session, Sheet, Slug, Story, Subject, SubjectKind,
 };
 
-use crate::driven::{Library, PictureStore};
+use crate::driven::{KeyStore, Library, PictureStore};
 
 fn slug(text: &str) -> Slug {
     Slug::parse(text).unwrap()
@@ -34,6 +34,20 @@ fn scene(name: &str, number: u32, subjects: &[&str]) -> Scene {
         subjects: subjects.iter().map(|s| slug(s)).collect(),
         text: (number == 2).then(|| "Two\n\n> *lines* & 'more'\n".into()),
     }
+}
+
+/// Never run this on a store that holds real keys: it replaces them.
+pub fn key_store(keys: &dyn KeyStore) {
+    let provider = |name: &str| Provider::parse(name).unwrap();
+    let key = |text: &str| ApiKey::parse(text).unwrap();
+    let (one, other) = (provider("acme"), provider("zenith"));
+    assert!(keys.load(&one).unwrap().is_none());
+    keys.save(&one, &key("first")).unwrap();
+    assert!(keys.load(&other).unwrap().is_none());
+    keys.save(&other, &key("theirs")).unwrap();
+    keys.save(&one, &key("second")).unwrap();
+    assert!(keys.load(&one).unwrap() == Some(key("second")));
+    assert!(keys.load(&other).unwrap() == Some(key("theirs")));
 }
 
 pub fn library(library: &dyn Library) {

@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
 use domain::{
-    ApiKey, Attempt, Block, Cost, Image, NewAttempt, PictureName, SceneId, Session, Sheet,
-    SizeLimit, Slug, Story,
+    ApiKey, Attempt, Block, Cost, Image, NewAttempt, PictureName, Provider, SceneId, Session,
+    Sheet, SizeLimit, Slug, Story,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -45,12 +45,12 @@ pub trait Painter: Send + Sync {
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;
 }
 
-/// Keeps the painter's API key out of files, logs and the library. Each app
-/// brings its own: the Mac has the Keychain.
+/// Keeps API keys out of files, logs and the library, one for each provider.
+/// Each app brings its own: the Mac has the Keychain.
 pub trait KeyStore: Send + Sync {
-    /// Replaces any earlier key.
-    fn save(&self, key: &ApiKey) -> PortResult<()>;
-    fn load(&self) -> PortResult<Option<ApiKey>>;
+    /// Replaces any earlier key of this provider, and no other.
+    fn save(&self, provider: &Provider, key: &ApiKey) -> PortResult<()>;
+    fn load(&self, provider: &Provider) -> PortResult<Option<ApiKey>>;
 }
 
 pub trait Shrinker: Send + Sync {

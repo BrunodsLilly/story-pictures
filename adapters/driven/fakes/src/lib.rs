@@ -64,6 +64,11 @@ mod tests {
     }
 
     #[test]
+    fn memory_keys_meet_the_contract() {
+        ports::contract::key_store(&MemoryKeys::default());
+    }
+
+    #[test]
     fn memory_pictures_meet_the_contract() {
         ports::contract::picture_store(&MemoryPictures::default());
     }

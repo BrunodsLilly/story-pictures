@@ -3,7 +3,7 @@
 //! `xtask` keeps this crate, and those that could hand these ports on, out of it.
 //! A screen calls them when the person acts, never because an agent asked.
 
-use domain::{Cost, PictureName, Slug};
+use domain::{Cost, PictureName, Provider, Slug};
 use ports::driving::{AppResult, QuoteId};
 
 pub trait AcceptCost: Send + Sync {
@@ -21,6 +21,6 @@ pub trait ApproveSheets: Send + Sync {
 }
 
 pub trait KeepKey: Send + Sync {
-    /// Stores the painter's API key, replacing any earlier one.
-    fn keep(&self, key: &str) -> AppResult<()>;
+    /// Stores the provider's API key, replacing any earlier one of theirs.
+    fn keep(&self, provider: &Provider, key: &str) -> AppResult<()>;
 }

@@ -91,6 +91,21 @@ impl fmt::Debug for ApiKey {
     }
 }
 
+/// A company that is paid for its work and gives out keys, by a short name such
+/// as `acme`. The core knows none of them: each adapter brings its own.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Provider(Slug);
+
+impl Provider {
+    pub fn parse(text: &str) -> Result<Self, DomainError> {
+        Slug::parse(text).map(Self)
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 /// Money in millionths of a US dollar, so sums are exact.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cost(u64);

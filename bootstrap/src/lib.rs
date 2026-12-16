@@ -3,6 +3,7 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use domain::Provider;
 use fakes::PretendPainter;
 use files::PictureFolder;
 use gemini::GeminiPainter;
@@ -24,12 +25,26 @@ pub enum PainterChoice {
     Gemini,
 }
 
+/// Who can be paid, and so needs a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Paid {
+    Gemini,
+}
+
+impl Paid {
+    pub fn provider(self) -> Provider {
+        match self {
+            Self::Gemini => gemini::provider(),
+        }
+    }
+}
+
 pub struct Config {
     /// The folder that holds everything.
     pub home: PathBuf,
     /// Without one, the real library opens but nothing can be drawn.
     pub painter: Option<PainterChoice>,
-    /// Where the painter's API key is kept: [`keychain`] on a Mac.
+    /// Where API keys are kept: [`keychain`] on a Mac.
     pub keys: Arc<dyn KeyStore>,
     /// Draw through this address instead of Google's, for tests.
     pub gemini_url: Option<String>,

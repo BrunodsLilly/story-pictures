@@ -15,7 +15,7 @@ use std::{
     sync::Arc,
 };
 
-use bootstrap::{App, Config, PainterChoice};
+use bootstrap::{App, Config, Paid, PainterChoice};
 use clap::{Parser, Subcommand, ValueEnum};
 use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
@@ -67,13 +67,32 @@ fn library_option(painter: Option<PainterName>) -> &'static str {
 
 #[derive(Subcommand)]
 enum KeyCommand {
-    /// Ask for the Gemini API key, without showing it, and store it in the Keychain
-    Set,
+    /// Ask for an API key, without showing it, and store it in the Keychain
+    Set {
+        /// Whose key it is
+        #[arg(value_enum, default_value_t = KeyName::Gemini)]
+        provider: KeyName,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum KeyName {
+    /// Google's Gemini, for real pictures
+    Gemini,
+}
+
+impl KeyName {
+    /// What the provider calls itself, and whose key it is.
+    fn known_as(self) -> (&'static str, Paid) {
+        match self {
+            Self::Gemini => ("Gemini", Paid::Gemini),
+        }
+    }
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage the API key that pays for real pictures
+    /// Manage the API keys that pay for real work
     Key {
         #[command(subcommand)]
         command: KeyCommand,
@@ -184,11 +203,11 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
     })?;
     match args.command {
         Command::Key {
-            command: KeyCommand::Set,
+            command: KeyCommand::Set { provider },
         } => {
-            app.person
-                .key
-                .keep(&(around.ask_secret)("Gemini API key (it will not show): ")?)?;
+            let (name, paid) = provider.known_as();
+            let key = (around.ask_secret)(&format!("{name} API key (it will not show): "))?;
+            app.person.key.keep(&paid.provider(), &key)?;
             writeln!(around.out, "Stored in the Keychain.")?;
         }
         Command::Import { file } => {

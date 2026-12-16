@@ -3,8 +3,8 @@ mod spending;
 use std::sync::Arc;
 
 use domain::{
-    Cost, DomainError, Image, NewAttempt, PictureName, SceneId, SceneName, SceneRef, Slug, Story,
-    Subject, SubjectKind, WrittenScene,
+    Cost, DomainError, Image, NewAttempt, PictureName, Provider, SceneId, SceneName, SceneRef,
+    Slug, Story, Subject, SubjectKind, WrittenScene,
 };
 use fakes::{
     CuttingShrinker, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter,
@@ -368,11 +368,12 @@ fn a_sheet_replaced_after_it_was_looked_at_is_not_approved() {
 #[test]
 fn a_key_is_kept_and_a_bad_one_changes_nothing() {
     let (app, _) = app(PretendPainter::default());
-    app.keep("first").unwrap();
-    app.keep(" second\n").unwrap();
-    let error = app.keep("not a key").unwrap_err();
+    let acme = Provider::parse("acme").unwrap();
+    app.keep(&acme, "first").unwrap();
+    app.keep(&acme, " second\n").unwrap();
+    let error = app.keep(&acme, "not a key").unwrap_err();
     assert!(!error.to_string().contains("not a key"), "{error}");
-    assert_eq!(app.keys.load().unwrap().unwrap().reveal(), "second");
+    assert_eq!(app.keys.load(&acme).unwrap().unwrap().reveal(), "second");
 }
 
 #[test]

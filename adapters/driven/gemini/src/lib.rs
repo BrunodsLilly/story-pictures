@@ -15,7 +15,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use domain::{ApiKey, Cost, ImageFormat, SizeLimit};
+use domain::{ApiKey, Cost, ImageFormat, Provider, SizeLimit};
 use ports::driven::{KeyStore, PaintRequest, Painter, Painting, PortError, PortResult};
 use serde_json::json;
 use ureq::http::HeaderValue;
@@ -40,6 +40,11 @@ const LARGEST_SHEET: SizeLimit = SizeLimit {
 };
 /// Far above any 2K picture. It only stops a runaway reply.
 const LARGEST_REPLY: u64 = 100_000_000;
+
+/// Whose key these adapters use.
+pub fn provider() -> Provider {
+    Provider::parse("gemini").expect("a valid short name")
+}
 
 pub struct GeminiPainter {
     keys: Arc<dyn KeyStore>,
@@ -74,8 +79,8 @@ impl GeminiPainter {
         if let Some(key) = self.key.get() {
             return Ok(key);
         }
-        let key = self.keys.load()?.ok_or_else(|| {
-            failed("there is no Gemini API key yet; on a Mac, store one with: story key set")
+        let key = self.keys.load(&provider())?.ok_or_else(|| {
+            failed("there is no Gemini API key yet; on a Mac, store one with: story key set gemini")
         })?;
         Ok(self.key.get_or_init(|| key))
     }

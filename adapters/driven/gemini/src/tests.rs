@@ -6,7 +6,7 @@ use ports::driven::{KeyStore, PaintRequest, Painter};
 use serde_json::json;
 
 use crate::{
-    GeminiPainter,
+    GeminiPainter, provider,
     stand_in::{Answer, StandIn},
 };
 
@@ -16,7 +16,8 @@ const JPEG: &[u8] = b"\xff\xd8\xff\xe0 finished";
 
 fn painter(url: &str) -> GeminiPainter {
     let keys = MemoryKeys::default();
-    keys.save(&ApiKey::parse(KEY).unwrap()).unwrap();
+    keys.save(&provider(), &ApiKey::parse(KEY).unwrap())
+        .unwrap();
     GeminiPainter::new(Arc::new(keys)).at(url)
 }
 
