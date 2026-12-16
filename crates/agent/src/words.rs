@@ -35,8 +35,9 @@ hair or fur, clothes, exact colors, and one or two marks to know them by. Use wh
 text says and fill in the rest. No feelings, no actions, no story. Write a place \
 without anyone in it.
 - The style is one line for every picture: technique, light, colors, mood.
-- Keep the descriptions that are saved already, word for word, unless the parent asks \
-for a change. A change means that a new sheet must be drawn and paid for.
+- Keep the title, the style and the descriptions that are saved already, word for word, \
+unless the parent asks for a change. A new description means that a new sheet must be \
+drawn and paid for, and a new style means new sheets for everyone.
 
 The scenes
 - Together the scenes use every piece once and in order. Cut where the picture should \
