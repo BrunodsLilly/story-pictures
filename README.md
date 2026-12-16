@@ -2,7 +2,7 @@
 
 Turns a story into a picture booklet, to print or to read on a phone or computer, so a child can follow along while you read aloud from a book without pictures.
 
-It works from a story file written by hand. The pictures can come from three places:
+Give it a plain text and it plans the pictures, with a language model that you choose. Or plan them yourself in a story file. The pictures can come from three places:
 
 - **By hand:** the app gives you a prompt and the sheets to attach, you make the picture in another app such as Gemini, and hand the file back. Free here, and needs no key.
 - **`--painter gemini`:** Google's Nano Banana 3 draws them, at about 5 cents each.
@@ -14,7 +14,37 @@ Below, `story` is short for running it from this folder:
 alias story='cargo run -q -p cli --'
 ```
 
-## Try it
+## From a plain text to a booklet
+
+Save the text as plain text (UTF-8), up to 6,000 words for one sitting. Try it for free first. The pretend model only counts words, and the cards show what would be drawn:
+
+```bash
+story make chapter-1.txt --thinker pretend --painter pretend
+```
+
+For a real one, set up Gemini as described [below](#pictures-drawn-by-gemini); one key does both. Then:
+
+```bash
+story make chapter-1.txt --thinker gemini --painter gemini
+```
+
+It stops for you each time:
+
+1. **A limit for thinking.** The language model is paid for each answer. Before each one, the app works out the most it could cost and does not ask if that would pass your limit. It suggests $1.00; type another amount if you like.
+2. **The price of the reference sheets.** Before it, you see the plan: how many pictures, who is in them and what each shows. A sheet fixes what someone looks like. Every character gets one, and so do places and things that are in more than one picture.
+3. **A look at each sheet.** Type `o` to open it. Nothing is drawn from a sheet you did not approve.
+4. **The price of the pictures.**
+5. **The booklet,** one for paper and one for a screen.
+
+At each stop you can also type what to change: "make the fox older", "more pictures in the middle", "draw picture 3 again, closer by". After that you see a new price. Return alone stops.
+
+The words in the booklet are always yours, to the letter: the model only says where each picture starts and ends. The [three marks](#the-words) work here too. The whole text is sent to the model that thinks, with the request not to store it. `--words 60` puts about 60 words with each picture instead of 40. `--session 2` is for the next chapter of the same story, named with `--story`; it keeps its characters and their sheets.
+
+Everything is saved as it is made. To go on after a stop, run the same command. Only the conversation is lost, with any change you asked for that was not drawn yet. If you edit the text after it was planned, give it another `--session` or `--story`.
+
+To try real planning without paying for pictures, use `--thinker gemini --painter pretend`.
+
+## Try the story file
 
 ```bash
 story --painter pretend import examples/lantern-fox.toml
@@ -23,7 +53,7 @@ story --painter pretend draw lantern-fox 1
 story --painter pretend book lantern-fox 1
 ```
 
-This makes two files that need nothing else, not even the internet:
+This draws from a story file written by hand, and makes two files that need nothing else, not even the internet:
 
 - `lantern-fox-1.html` is for paper. Open it in a browser and print it, landscape, on US Letter.
 - `lantern-fox-1-screen.html` is for a phone or computer, one picture at a time. Turn the page with a swipe, the arrow keys or the buttons, and change the text size with A− and A+.
@@ -69,10 +99,10 @@ Pretend pictures have their own library, so give `--painter pretend` to every co
 2. Store it. The command asks for the key and does not show it:
 
    ```bash
-   story key set
+   story key set gemini
    ```
 
-3. Import and approve as above, then name the painter when you draw:
+3. Use `story make`, as above. Or import and approve a story file, then name the painter when you draw:
 
    ```bash
    story draw lantern-fox 1 --scene 1 --painter gemini
@@ -113,9 +143,11 @@ In a library from before scenes had ids, the scene that was number 4 is called `
 
 | Command | What it does |
 |---|---|
-| `story key set` | Stores the Gemini API key in the Keychain. |
+| `story make <text> --thinker <thinker> --painter <painter>` | Makes a booklet from a plain text, with your yes at each stop. Run it again to go on. |
+| `story key set gemini` | Stores the Gemini API key in the Keychain. |
 | `story import <file>` | Loads a story and one session. Run it again after editing the file. |
 | `story scenes <story> <session>` | Shows each scene's number, id and picture. |
+| `story sheets <story> --painter <painter>` | Draws a reference sheet from its description for everyone and everything that has none. Add names to draw those, again if they have one. |
 | `story approve <story> <subject>...` | Approves reference sheets and shows which file each one is. Nothing is drawn from an unapproved one. |
 | `story prompts <story> <session>` | Shows the prompt and sheets for each scene with no picture yet. `--scene 2` shows one. |
 | `story use <story> <session> <scene> <file>` | Uses a picture made in another app. |
