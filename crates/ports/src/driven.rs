@@ -5,6 +5,8 @@ use domain::{
     Sheet, SizeLimit, Slug, Story,
 };
 
+use crate::thinking::{ThinkRequest, Thought};
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
 pub struct PortError(String);
@@ -43,6 +45,32 @@ pub trait Painter: Send + Sync {
     /// Asks once. Never tries again by itself, because the first try may have
     /// been charged.
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;
+}
+
+/// A question to a language model that brought no answer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ThinkError {
+    /// It surely cost nothing.
+    #[error(transparent)]
+    Free(PortError),
+    /// It may have been charged.
+    #[error(transparent)]
+    MaybeCharged(PortError),
+}
+
+/// A language model that can use tools.
+pub trait Thinker: Send + Sync {
+    fn model(&self) -> &str;
+    /// Fails if it could not think at all, such as when it has no key. Sends
+    /// nothing and costs nothing.
+    fn ready(&self) -> PortResult<()>;
+    /// What the answer can cost at the very most: no real one may cost more. The
+    /// spending limit rests on this, so when in doubt it is too high. Sends
+    /// nothing.
+    fn most(&self, request: &ThinkRequest) -> Cost;
+    /// Asks once, for one turn. Never tries again by itself, because the first
+    /// try may have been charged.
+    fn think(&self, request: &ThinkRequest) -> Result<Thought, ThinkError>;
 }
 
 /// Keeps API keys out of files, logs and the library, one for each provider.

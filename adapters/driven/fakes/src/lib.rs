@@ -2,9 +2,11 @@
 
 mod memory;
 mod painter;
+mod thinker;
 
 pub use memory::{MemoryKeys, MemoryLibrary, MemoryPictures};
 pub use painter::PretendPainter;
+pub use thinker::{Line, ScriptedThinker};
 
 use domain::{Image, ImageFormat, SizeLimit};
 use ports::driven::{Booklet, BookletRenderer, PortError, PortResult, Shrinker};

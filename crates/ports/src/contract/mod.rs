@@ -1,11 +1,15 @@
 //! Tests that every adapter of a port must pass, fake or real.
 
+mod thinker;
+
 use domain::{
     ApiKey, Cost, Image, ImageFormat, NewAttempt, PictureName, Provider, RemovedScene, Scene,
     SceneId, Session, Sheet, Slug, Story, Subject, SubjectKind,
 };
 
 use crate::driven::{KeyStore, Library, PictureStore};
+
+pub use thinker::{Reply, thinker};
 
 fn slug(text: &str) -> Slug {
     Slug::parse(text).unwrap()
