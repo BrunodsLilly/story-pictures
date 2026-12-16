@@ -2,6 +2,7 @@
 
 mod cast;
 mod image;
+mod manuscript;
 mod matching;
 mod scene;
 mod story;
@@ -10,10 +11,11 @@ mod words;
 
 pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast};
 pub use image::{Image, ImageFormat, SizeLimit};
+pub use manuscript::{MOST_WORDS, Manuscript, PlannedScene, Span, count_words, far_off};
 pub use matching::{Matched, match_scenes};
 pub use scene::{RemovedScene, Scene, SceneId, SceneName, SceneRef, WrittenScene};
 pub use story::{Attempt, NewAttempt, Session, Sheet, Story, Subject, SubjectKind};
-pub use values::{ApiKey, Cost, PictureName, Provider, Slug};
+pub use values::{ApiKey, Cost, PictureName, Provider, Slug, one_line};
 pub use words::{Block, Line, Run, words};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -53,6 +55,39 @@ pub enum DomainError {
     MissingSheet { scene: u32, subject: Slug },
     #[error("scene {scene}: the sheet for {subject} is not approved yet")]
     UnapprovedSheet { scene: u32, subject: Slug },
+    #[error("the text has {words} words, and one session takes {MOST_WORDS}: split it up")]
+    TextTooLong { words: usize },
+    #[error(
+        "scene {scene} starts at piece {first}, and it must start at {expected}: the scenes use \
+         every piece once and in order"
+    )]
+    WrongPiece {
+        scene: u32,
+        first: u32,
+        expected: u32,
+    },
+    #[error(
+        "the pieces are numbered 1 to {pieces}, so scene {scene} cannot go from {first} to {last}"
+    )]
+    BadSpan {
+        scene: u32,
+        first: u32,
+        last: u32,
+        pieces: u32,
+    },
+    #[error("pieces {first} to {last} are in no scene")]
+    PiecesLeft { first: u32, last: u32 },
+    #[error(
+        "the cue of scene {scene} is not in the words of that scene: copy a few that stand \
+         together"
+    )]
+    CueNotInWords { scene: u32 },
+    #[error("{what} has {letters} letters; the most is {most}")]
+    TooLong {
+        what: String,
+        letters: usize,
+        most: usize,
+    },
     /// Never says what was typed.
     #[error("that is not an API key: it is empty, or has spaces or unusual characters in it")]
     BadApiKey,

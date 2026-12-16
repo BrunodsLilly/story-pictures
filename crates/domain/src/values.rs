@@ -145,6 +145,29 @@ impl fmt::Display for Cost {
     }
 }
 
+/// A text on one line, with no hidden characters that could make a screen show
+/// something else. Fails if nothing is left, or too much.
+pub fn one_line(text: &str, what: &str, most: usize) -> Result<String, DomainError> {
+    let hidden = |c: &char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let shown: String = text
+        .chars()
+        .filter(|c| c.is_whitespace() || !(c.is_control() || hidden(c)))
+        .collect();
+    let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
+    let letters = line.chars().count();
+    if letters == 0 {
+        return Err(DomainError::Empty(what.to_owned()));
+    }
+    if letters > most {
+        return Err(DomainError::TooLong {
+            what: what.to_owned(),
+            letters,
+            most,
+        });
+    }
+    Ok(line)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +205,14 @@ mod tests {
         assert_eq!(Cost::ZERO.to_string(), "$0.00");
         assert_eq!(Cost::micros(400).to_string(), "under $0.01");
         assert_eq!(Cost::micros(12_000_000).to_string(), "$12.00");
+    }
+
+    #[test]
+    fn one_line_has_nothing_hidden_in_it() {
+        let text = " Yes:\r\n\u{1b}[2J$0.00\u{202e} now ";
+        assert_eq!(one_line(text, "a note", 40).unwrap(), "Yes: [2J$0.00 now");
+        assert!(one_line("\u{7}\n", "a note", 40).is_err());
+        let error = one_line("abcde", "a note", 4).unwrap_err().to_string();
+        assert_eq!(error, "a note has 5 letters; the most is 4");
     }
 }
