@@ -94,7 +94,7 @@ impl Run {
 
     pub fn request(&self) -> ThinkRequest {
         ThinkRequest {
-            instructions: words::INSTRUCTIONS.into(),
+            instructions: words::instructions(),
             tools: tools::all(),
             turns: self.turns.clone(),
             most_output: MOST_OUTPUT,

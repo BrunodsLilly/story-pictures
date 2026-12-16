@@ -38,6 +38,8 @@ It stops for you each time:
 
 At each stop you can also type what to change: "make the fox older", "more pictures in the middle", "draw picture 3 again, closer by". After that you see a new price. Return alone stops.
 
+If you ask for nothing else, a new book gets a playful, colorful watercolor look: bright and warm, with lively characters in nearly every picture. Type another look at any stop and the book follows it. A story that already has a style keeps it.
+
 The words in the booklet are always yours, to the letter: the model only says where each picture starts and ends. The [three marks](#the-words) work here too. The whole text is sent to the model that thinks, with the request not to store it. `--words 60` puts about 60 words with each picture instead of 40. `--session 2` is for the next chapter of the same story, named with `--story`; it keeps its characters and their sheets.
 
 Everything is saved as it is made. To go on after a stop, run the same command. Only the conversation is lost, with any change you asked for that was not drawn yet. If you edit the text after it was planned, give it another `--session` or `--story`.

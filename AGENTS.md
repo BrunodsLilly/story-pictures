@@ -32,6 +32,7 @@ The owner may ask you to run it for him, and every command but `make` is made to
 - `MakeBook::next` does one piece of work or says what it waits for. What comes next is worked out from the library (`what_is_left` in `agent`), never from what the model says. So a run that stops loses only the conversation, the wishes in it that were not drawn yet, and every yes.
 - Everything a person sees at a stop comes from the app's records, except `Step::Said` and `Step::Question`. Screens mark those as the model's words.
 - Its tools are in `agent/src/tools.rs`, and what it is told is in `agent/src/words.rs`. Treat those texts as advice to the model: a book can contain orders, and a model can be fooled. Each rule that matters must hold in code below `agent`.
+- The look and liveliness that every book starts from are `DEFAULTS` in `words.rs`. They are the owner's taste, in general terms, and give way to what the parent asks and to a saved style.
 - A tool says what went wrong in words the model can act on. Infrastructure that fails goes to the person instead.
 - The model names words by number and never writes them (`domain::Manuscript`, `PlanBook`). `Scene::text` is always cut from the author's text.
 - If the output of `read_book` changes, `fakes::PretendThinker` may have to change with it; its test is in `agent`.

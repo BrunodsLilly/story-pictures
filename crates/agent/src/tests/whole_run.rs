@@ -80,6 +80,25 @@ fn the_model_reads_the_text_in_numbered_pieces() {
 }
 
 #[test]
+fn every_book_starts_from_the_usual_wishes_and_the_parents_own_come_first() {
+    let desk = Desk::open(and(plan(), vec![Line::Says("All right.".into())]));
+    desk.stop();
+    desk.say("in plain black and white");
+    desk.stop();
+    for request in desk.thinker.requests() {
+        assert!(request.instructions.contains(crate::words::DEFAULTS));
+    }
+    // Whoever rewrites them must still say that they give way.
+    for part in [
+        "What the parent asks for in their messages comes first",
+        "so does a style that is saved already",
+        "The style, if none is saved: playful, colorful watercolor",
+    ] {
+        assert!(crate::words::DEFAULTS.contains(part), "{part}");
+    }
+}
+
+#[test]
 fn a_change_at_a_sheet_draws_it_again_and_keeps_the_rest() {
     let older = cast_of(vec![member("fen", "character", "an old red fox")]);
     let desk = Desk::open(and(
