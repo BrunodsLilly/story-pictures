@@ -1,0 +1,80 @@
+use std::fmt::Display;
+
+use domain::{Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct PortError(String);
+
+impl PortError {
+    pub fn new(doing: &str, cause: impl Display) -> Self {
+        Self(format!("{doing}: {cause}"))
+    }
+}
+
+pub type PortResult<T> = Result<T, PortError>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaintRequest {
+    pub prompt: String,
+    /// In the order the prompt numbers them.
+    pub sheets: Vec<Image>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Painting {
+    pub image: Image,
+    pub cost: Cost,
+}
+
+pub trait Painter: Send + Sync {
+    fn model(&self) -> &str;
+    /// What one picture should cost, before it is drawn.
+    fn estimate(&self, sheets: usize) -> Cost;
+    fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;
+}
+
+pub trait Library: Send + Sync {
+    /// Adds or updates the story and its subjects. Never removes a subject.
+    fn save_story(&self, story: &Story) -> PortResult<()>;
+    fn story(&self, story: &Slug) -> PortResult<Option<Story>>;
+    /// Replaces the session's scene list. Attempts are kept.
+    fn save_session(&self, story: &Slug, session: &Session) -> PortResult<()>;
+    fn session(&self, story: &Slug, session: u32) -> PortResult<Option<Session>>;
+    /// Sets the subject's current sheet.
+    fn save_sheet(&self, story: &Slug, sheet: &Sheet) -> PortResult<()>;
+    fn sheets(&self, story: &Slug) -> PortResult<Vec<Sheet>>;
+    /// Numbers the attempt within its scene and makes it the chosen one.
+    fn add_attempt(&self, story: &Slug, session: u32, attempt: NewAttempt) -> PortResult<Attempt>;
+    /// In order of scene, then attempt.
+    fn attempts(&self, story: &Slug, session: u32) -> PortResult<Vec<Attempt>>;
+    /// Returns false, changing nothing, if there is no such attempt.
+    fn choose(&self, story: &Slug, session: u32, scene: u32, attempt: u32) -> PortResult<bool>;
+}
+
+pub trait PictureStore: Send + Sync {
+    /// Saves under `hint` plus the right extension, or a free name close to it.
+    /// Never overwrites.
+    fn save(&self, hint: &str, image: &Image) -> PortResult<PictureName>;
+    fn load(&self, name: &PictureName) -> PortResult<Image>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookletPage {
+    pub scene: u32,
+    pub cue: String,
+    pub page: Option<u32>,
+    pub picture: Image,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Booklet {
+    pub title: String,
+    pub session: u32,
+    pub pages: Vec<BookletPage>,
+}
+
+pub trait BookletRenderer: Send + Sync {
+    /// One printable document that needs no other file.
+    fn render(&self, booklet: &Booklet) -> PortResult<String>;
+}

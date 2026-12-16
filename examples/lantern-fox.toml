@@ -1,0 +1,49 @@
+# A made-up story, for trying the app. Scenes are numbered in this order.
+story = "lantern-fox"
+title = "The Lantern Fox"
+style = "Soft watercolor children's picture book illustration, warm gentle light, clean ink outlines, simple uncluttered background."
+session = 1
+
+[[subjects]]
+id = "fen"
+name = "Fen"
+kind = "character"
+description = "A small red fox with one white ear, a blue knitted scarf and a brass lantern."
+sheet = "sheets/fen.svg"
+
+[[subjects]]
+id = "odile"
+name = "Odile"
+kind = "character"
+description = "A round grey owl with big yellow eyes and tiny gold spectacles."
+sheet = "sheets/odile.svg"
+
+[[subjects]]
+id = "birch-wood"
+name = "The birch wood"
+kind = "place"
+description = "A quiet wood of tall white birches with a narrow stream and stepping stones."
+
+[[scenes]]
+moment = "Fen lights his lantern at the edge of the birch wood as the sun goes down."
+cue = "and the little flame woke up"
+page = 1
+with = ["fen", "birch-wood"]
+
+[[scenes]]
+moment = "Fen hops across the stepping stones, holding the lantern high over the stream."
+cue = "one stone, two stones, three"
+page = 2
+with = ["fen", "birch-wood"]
+
+[[scenes]]
+moment = "Odile the owl leans down from a low branch to look at the lantern, and Fen looks up at her."
+cue = "who is carrying the moon?"
+page = 3
+with = ["fen", "odile", "birch-wood"]
+
+[[scenes]]
+moment = "Fen and Odile sit side by side on a mossy log, with the lantern glowing between them."
+cue = "and neither of them was lonely"
+page = 4
+with = ["fen", "odile", "birch-wood"]

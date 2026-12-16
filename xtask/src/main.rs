@@ -1,0 +1,141 @@
+//! `cargo xtask deps` checks that dependencies point inward.
+//! `cargo xtask check` runs that plus formatting, lints and tests.
+
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    process::{Command, ExitCode},
+};
+
+use cargo_metadata::{DependencyKind, MetadataCommand, Package};
+
+const CRATES: &[&str] = &["domain", "prompts", "ports", "usecases"];
+
+/// The workspace crates each crate may use. Test-only dependencies are free.
+fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
+    BTreeMap::from([
+        ("domain", &[][..]),
+        ("prompts", &["domain"]),
+        ("ports", &["domain"]),
+        ("usecases", &["domain", "ports", "prompts"]),
+        ("fakes", &["domain", "ports"]),
+        ("files", &["domain", "ports"]),
+        ("html", &["domain", "ports"]),
+        ("sqlite", &["domain", "ports"]),
+        (
+            "bootstrap",
+            &["fakes", "files", "html", "ports", "sqlite", "usecases"],
+        ),
+        ("cli", &["bootstrap", "domain", "ports"]),
+        ("xtask", &[]),
+    ])
+}
+
+fn main() -> ExitCode {
+    let ok = match std::env::args().nth(1).as_deref() {
+        Some("deps") => deps(),
+        Some("check") => {
+            deps()
+                && cargo(&["fmt", "--all", "--check"])
+                && cargo(&[
+                    "clippy",
+                    "-q",
+                    "--workspace",
+                    "--all-targets",
+                    "--",
+                    "-D",
+                    "warnings",
+                ])
+                && cargo(&["test", "-q", "--workspace"])
+        }
+        _ => {
+            eprintln!("usage: cargo xtask <deps|check>");
+            false
+        }
+    };
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn cargo(args: &[&str]) -> bool {
+    println!("cargo {}", args.join(" "));
+    Command::new("cargo")
+        .args(args)
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+fn deps() -> bool {
+    let metadata = match MetadataCommand::new().no_deps().exec() {
+        Ok(metadata) => metadata,
+        Err(e) => {
+            eprintln!("cannot read the workspace: {e}");
+            return false;
+        }
+    };
+    let packages = metadata.workspace_packages();
+    let names: Vec<String> = packages.iter().map(|p| p.name.to_string()).collect();
+    let rules = allowed();
+    let mut problems = Vec::new();
+    for package in packages {
+        let name = package.name.to_string();
+        let Some(may_use) = rules.get(name.as_str()) else {
+            problems.push(format!("{name} has no rule in xtask"));
+            continue;
+        };
+        let inside = CRATES.contains(&name.as_str());
+        for dependency in &package.dependencies {
+            if dependency.kind != DependencyKind::Normal {
+                continue;
+            }
+            let other = dependency.name.as_str();
+            if names.iter().any(|n| n == other) {
+                if !may_use.contains(&other) {
+                    problems.push(format!("{name} must not use {other}"));
+                }
+            } else if inside && other != "thiserror" {
+                problems.push(format!("{name} is on the inside and must not use {other}"));
+            }
+        }
+        if inside {
+            problems.extend(outside_calls(package));
+        }
+    }
+    for problem in &problems {
+        eprintln!("deps: {problem}");
+    }
+    problems.is_empty()
+}
+
+/// The inside never touches the disk, the network or other programs.
+fn outside_calls(package: &Package) -> Vec<String> {
+    let mut problems = Vec::new();
+    let Some(root) = package.manifest_path.parent() else {
+        return problems;
+    };
+    let mut folders = vec![root.join("src").into_std_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                problems.extend(banned(&path));
+            }
+        }
+    }
+    problems
+}
+
+fn banned(path: &Path) -> Vec<String> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    ["std::fs", "std::net", "std::process", "std::env"]
+        .iter()
+        .filter(|word| text.contains(**word))
+        .map(|word| format!("{} uses {word}", path.display()))
+        .collect()
+}

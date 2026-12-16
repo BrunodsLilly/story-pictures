@@ -1,0 +1,16 @@
+[package]
+name = "bootstrap"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fakes.workspace = true
+files.workspace = true
+html.workspace = true
+ports.workspace = true
+sqlite.workspace = true
+usecases.workspace = true

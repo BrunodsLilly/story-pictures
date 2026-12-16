@@ -1,0 +1,16 @@
+[package]
+name = "usecases"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+domain.workspace = true
+ports.workspace = true
+prompts.workspace = true
+
+[dev-dependencies]
+fakes.workspace = true

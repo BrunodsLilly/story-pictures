@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "adapters/driven/*", "adapters/driving/*", "bootstrap", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+domain = { path = "crates/domain" }
+prompts = { path = "crates/prompts" }
+ports = { path = "crates/ports" }
+usecases = { path = "crates/usecases" }
+sqlite = { path = "adapters/driven/sqlite" }
+files = { path = "adapters/driven/files" }
+html = { path = "adapters/driven/html" }
+fakes = { path = "adapters/driven/fakes" }
+bootstrap = { path = "bootstrap" }
+
+base64 = "0.23"
+cargo_metadata = "0.23"
+clap = { version = "4", features = ["derive", "env"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+thiserror = "2"
+toml = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"

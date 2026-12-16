@@ -1,0 +1,134 @@
+use std::{fmt, iter::Sum, ops::Add};
+
+use crate::DomainError;
+
+/// A short name that is safe in commands and file names, such as `bilbo`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Slug(String);
+
+impl Slug {
+    pub fn parse(text: &str) -> Result<Self, DomainError> {
+        let ok = !text.is_empty()
+            && !text.starts_with('-')
+            && !text.ends_with('-')
+            && text
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if ok {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(DomainError::BadSlug(text.to_owned()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Slug {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Where a picture is kept, relative to the picture store. Never a full path:
+/// iOS can move an app's folder.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PictureName(String);
+
+impl PictureName {
+    pub fn parse(text: &str) -> Result<Self, DomainError> {
+        let ok = text.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('.')
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        });
+        if ok {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(DomainError::BadPictureName(text.to_owned()))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PictureName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Money in millionths of a US dollar, so sums are exact.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cost(u64);
+
+impl Cost {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn micros(micros: u64) -> Self {
+        Self(micros)
+    }
+
+    pub const fn as_micros(self) -> u64 {
+        self.0
+    }
+}
+
+impl Add for Cost {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        Self(self.0 + other.0)
+    }
+}
+
+impl Sum for Cost {
+    fn sum<I: Iterator<Item = Self>>(costs: I) -> Self {
+        costs.fold(Self::ZERO, Add::add)
+    }
+}
+
+impl fmt::Display for Cost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.0 > 0 && self.0 < 10_000 {
+            return f.write_str("under $0.01");
+        }
+        let cents = (self.0 + 5_000) / 10_000;
+        write!(f, "${}.{:02}", cents / 100, cents % 100)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugs_are_safe_names() {
+        assert!(Slug::parse("bag-end-2").is_ok());
+        for bad in ["", "Bilbo", "a b", "../x", "-a", "a-", "é"] {
+            assert!(Slug::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn picture_names_cannot_leave_the_store() {
+        assert!(PictureName::parse("hobbit/s01/scene-04.png").is_ok());
+        for bad in ["", "/etc/x", "a/../b", "a//b", ".hidden", "a\\b"] {
+            assert!(PictureName::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn costs_add_up_and_read_well() {
+        let total: Cost = std::iter::repeat_n(Cost::micros(50_400), 11).sum();
+        assert_eq!(total.to_string(), "$0.55");
+        assert_eq!(Cost::ZERO.to_string(), "$0.00");
+        assert_eq!(Cost::micros(400).to_string(), "under $0.01");
+        assert_eq!(Cost::micros(12_000_000).to_string(), "$12.00");
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "ports"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Shared tests that every adapter of a port must pass.
+testing = []
+
+[dependencies]
+domain.workspace = true
+thiserror.workspace = true
