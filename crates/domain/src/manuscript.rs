@@ -91,26 +91,46 @@ impl Manuscript {
         (at == self.text.len()).then_some(spans)
     }
 
+    /// The whole text.
+    pub fn whole(&self) -> Span {
+        Span {
+            first: 1,
+            last: self.last(),
+        }
+    }
+
     /// Gives each scene its words from the text. Fails unless the scenes use
-    /// every piece once and in order, and each cue is in its scene's words.
-    pub fn fill(&self, scenes: Vec<PlannedScene>) -> Result<Vec<WrittenScene>, DomainError> {
-        let mut next = 1;
+    /// every piece of `part` once and in order, and each cue is in its scene's
+    /// words. `number` is the place of the first one in the session.
+    pub fn fill(
+        &self,
+        part: Span,
+        number: u32,
+        scenes: Vec<PlannedScene>,
+    ) -> Result<Vec<WrittenScene>, DomainError> {
+        let mut next = part.first;
         let mut written = Vec::with_capacity(scenes.len());
-        for (number, scene) in (1..).zip(scenes) {
+        for (number, scene) in (number..).zip(scenes) {
             let Span { first, last } = scene.span;
-            if first != next {
-                return Err(DomainError::WrongPiece {
-                    scene: number,
-                    first,
-                    expected: next,
-                });
-            }
-            if last < first || last > self.last() {
+            if first == 0 || last < first || last > self.last() {
                 return Err(DomainError::BadSpan {
                     scene: number,
                     first,
                     last,
                     pieces: self.last(),
+                });
+            }
+            if first > next {
+                return Err(DomainError::PiecesLeft {
+                    first: next,
+                    last: first - 1,
+                });
+            }
+            if first < next {
+                return Err(DomainError::WrongPiece {
+                    scene: number,
+                    first,
+                    expected: next,
                 });
             }
             let text = self.run(scene.span);
@@ -124,10 +144,10 @@ impl Manuscript {
             });
             next = last + 1;
         }
-        if next <= self.last() {
+        if next <= part.last {
             return Err(DomainError::PiecesLeft {
                 first: next,
-                last: self.last(),
+                last: part.last,
             });
         }
         Ok(written)
@@ -320,7 +340,7 @@ mod tests {
     fn scenes_get_the_authors_words_exactly() {
         let manuscript = Manuscript::new(TEXT).unwrap();
         let plan = vec![planned(1, 3, "it was late"), planned(4, 8, "“Then Home”")];
-        let written = manuscript.fill(plan).unwrap();
+        let written = manuscript.fill(manuscript.whole(), 1, plan).unwrap();
         let texts: Vec<_> = written.iter().map(|s| s.text.clone().unwrap()).collect();
         assert_eq!(texts.concat(), TEXT);
         // The cue is the author's, whatever was typed.
@@ -343,17 +363,27 @@ mod tests {
     #[test]
     fn every_piece_is_used_once_and_in_order() {
         let manuscript = Manuscript::new("One. Two. Three. Four.").unwrap();
-        let error = |scenes| manuscript.fill(scenes).unwrap_err().to_string();
+        let whole = manuscript.whole();
+        let error = |scenes| manuscript.fill(whole, 1, scenes).unwrap_err().to_string();
         let (one, two) = (planned(1, 1, "one"), planned(2, 4, "four"));
         for (scenes, expected) in [
             (vec![], "pieces 1 to 4 are in no scene"),
             (vec![one.clone()], "pieces 2 to 4 are in no scene"),
-            (vec![two.clone(), one.clone()], "scene 1 starts at piece 2"),
-            (vec![one.clone(), planned(3, 4, "four")], "must start at 2"),
-            (vec![planned(1, 2, "two"), two], "must start at 3"),
+            (
+                vec![two.clone(), one.clone()],
+                "pieces 1 to 1 are in no scene",
+            ),
+            (
+                vec![one.clone(), planned(3, 4, "four")],
+                "pieces 2 to 2 are in no scene",
+            ),
+            (
+                vec![planned(1, 2, "two"), two],
+                "scene 2 starts at piece 2, and it must start at 3",
+            ),
             (vec![planned(1, 5, "four")], "cannot go from 1 to 5"),
             (vec![one, planned(2, 1, "x")], "cannot go from 2 to 1"),
-            (vec![planned(0, 4, "one")], "must start at 1"),
+            (vec![planned(0, 4, "one")], "cannot go from 0 to 4"),
             (vec![planned(1, 4, "five")], "cue of scene 1"),
             (vec![planned(1, 4, "—")], "cue of scene 1"),
         ] {

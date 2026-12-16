@@ -52,20 +52,33 @@ pub fn cast<'a>(
         .iter()
         .filter(|m| m.subject.kind == SubjectKind::Character)
         .count();
-    let objects = sheets - characters;
+    within(n, characters, sheets - characters)?;
+    Ok(members)
+}
+
+/// Whether the scene can be drawn even if everyone and everything in it gets a
+/// sheet.
+pub fn fits(story: &Story, scene: &Scene) -> Result<(), DomainError> {
+    let subjects = scene.subjects.iter().filter_map(|slug| story.subject(slug));
+    let (characters, objects): (Vec<_>, Vec<_>) =
+        subjects.partition(|s| s.kind == SubjectKind::Character);
+    within(scene.number, characters.len(), objects.len())
+}
+
+fn within(scene: u32, characters: usize, objects: usize) -> Result<(), DomainError> {
     if characters > MAX_CHARACTERS {
         return Err(DomainError::TooManyCharacters {
-            scene: n,
+            scene,
             count: characters,
         });
     }
     if objects > MAX_OBJECT_SHEETS {
         return Err(DomainError::TooManyObjectSheets {
-            scene: n,
+            scene,
             count: objects,
         });
     }
-    Ok(members)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -177,5 +190,7 @@ mod tests {
         );
         // The eleventh may still come along without a sheet.
         assert!(cast(&story, &scene(&names), &sheets[..14]).is_ok());
+        assert!(fits(&story, &scene(&names[..14])).is_ok());
+        assert!(fits(&story, &scene(&names)).is_err());
     }
 }

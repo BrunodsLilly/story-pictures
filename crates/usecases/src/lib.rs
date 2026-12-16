@@ -5,6 +5,7 @@ mod by_hand;
 mod draw;
 mod import;
 mod key;
+mod plan;
 mod quotes;
 mod scenes;
 mod sheets;
@@ -71,6 +72,13 @@ impl Loaded {
             Selection::Missing => {
                 let scenes = self.session.scenes.iter();
                 scenes.filter(|s| self.chosen(s).is_none()).collect()
+            }
+            Selection::These(wanted) => {
+                for id in wanted {
+                    self.scene(&SceneRef::Id(id.clone()))?;
+                }
+                let scenes = self.session.scenes.iter();
+                scenes.filter(|s| wanted.contains(&s.id)).collect()
             }
         })
     }

@@ -1,9 +1,25 @@
 use std::collections::HashSet;
 
-use domain::{Scene, Session};
+use domain::{Matched, Scene, Session, Slug, WrittenScene};
 use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported};
 
 use crate::UseCases;
+
+impl UseCases {
+    /// Finds each scene among the saved ones. Saves nothing.
+    pub(crate) fn matched(
+        &self,
+        story: &Slug,
+        session: u32,
+        scenes: Vec<WrittenScene>,
+    ) -> AppResult<Matched> {
+        let saved = self.library.session(story, session)?;
+        let saved = saved.unwrap_or_else(|| Session::empty(session));
+        let attempts = self.library.attempts(story, session)?;
+        let pictured: HashSet<_> = attempts.into_iter().map(|a| a.scene).collect();
+        Ok(domain::match_scenes(&saved, &pictured, scenes)?)
+    }
+}
 
 impl ImportStory for UseCases {
     fn import(&self, draft: Draft) -> AppResult<Imported> {
@@ -14,13 +30,7 @@ impl ImportStory for UseCases {
             Some(saved) => saved.merge(draft.story),
             None => draft.story,
         };
-        let saved = self
-            .library
-            .session(&slug, draft.session)?
-            .unwrap_or_else(|| Session::empty(draft.session));
-        let attempts = self.library.attempts(&slug, draft.session)?;
-        let pictured: HashSet<_> = attempts.into_iter().map(|a| a.scene).collect();
-        let matched = domain::match_scenes(&saved, &pictured, draft.scenes)?;
+        let matched = self.matched(&slug, draft.session, draft.scenes)?;
         matched.session.check(&story)?;
         for (subject, _) in &draft.sheets {
             if story.subject(subject).is_none() {

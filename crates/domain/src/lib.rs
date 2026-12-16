@@ -9,7 +9,7 @@ mod story;
 mod values;
 mod words;
 
-pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast};
+pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast, fits};
 pub use image::{Image, ImageFormat, SizeLimit};
 pub use manuscript::{MOST_WORDS, Manuscript, PlannedScene, Span, count_words, far_off};
 pub use matching::{Matched, match_scenes};
@@ -75,6 +75,12 @@ pub enum DomainError {
         last: u32,
         pieces: u32,
     },
+    #[error("{words} words at {pace} for each picture makes too many pictures: the most is {most}")]
+    TooManyPictures { words: usize, pace: u32, most: u32 },
+    #[error("a picture can go with {least} to {most} words, not {pace}")]
+    BadPace { pace: u32, least: u32, most: u32 },
+    #[error("{count} characters, places and things is too many at once: the most is {most}")]
+    TooManySubjects { count: usize, most: usize },
     #[error("pieces {first} to {last} are in no scene")]
     PiecesLeft { first: u32, last: u32 },
     #[error(

@@ -1,3 +1,4 @@
+mod plan;
 mod sheets;
 mod spending;
 mod thinking;

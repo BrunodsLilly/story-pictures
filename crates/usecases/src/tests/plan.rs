@@ -1,0 +1,289 @@
+//! Turning a text into scenes whose words stay the author's.
+
+use domain::{Cost, DomainError, PlannedScene, SceneId, Span, Subject, SubjectKind};
+use fakes::PretendPainter;
+use ports::driving::{
+    AppError, AppResult, Book, BookText, DrawPlan, DrawScenes, ImportStory, Look, PlanBook,
+    Selection, ShowSheets,
+};
+
+use super::{app, approve, draft, id, image, numbers, slug};
+use crate::UseCases;
+
+const TEXT: &str =
+    "Fen woke up.  He ran,\nand ran. He saw a *red*\nkite! It flew off.\n\nGood night.\n";
+
+fn text() -> BookText {
+    BookText {
+        story: slug("tale"),
+        session: 1,
+        text: TEXT.into(),
+        pace: 10,
+    }
+}
+
+fn subject(name: &str, kind: SubjectKind, description: &str) -> Subject {
+    Subject {
+        slug: slug(name),
+        name: name.to_uppercase(),
+        kind,
+        description: description.into(),
+    }
+}
+
+fn look() -> Look {
+    Look {
+        title: "Tale".into(),
+        style: "ink".into(),
+        subjects: vec![subject("fox", SubjectKind::Character, "a red fox")],
+    }
+}
+
+fn scene(first: u32, last: u32, cue: &str) -> PlannedScene {
+    PlannedScene {
+        id: None,
+        span: Span { first, last },
+        moment: format!("the fox at {cue}"),
+        cue: cue.into(),
+        subjects: vec![slug("fox")],
+    }
+}
+
+/// The fox wakes and runs, then loses the kite and sleeps.
+fn planned() -> (UseCases, Book) {
+    let (app, _) = app(PretendPainter::default());
+    app.set_look(&text(), look()).unwrap();
+    let scenes = vec![scene(1, 2, "and ran"), scene(3, 5, "good night")];
+    let book = app.set_scenes(&text(), scenes).unwrap();
+    (app, book)
+}
+
+fn words(book: &Book) -> String {
+    let texts = book.scenes.iter().map(|s| s.scene.text.clone().unwrap());
+    texts.collect()
+}
+
+fn ids(book: &Book) -> Vec<SceneId> {
+    book.scenes.iter().map(|s| s.scene.id.clone()).collect()
+}
+
+fn rule(result: AppResult<Book>) -> DomainError {
+    match result.unwrap_err() {
+        AppError::Rule(error) => error,
+        other => panic!("{other}"),
+    }
+}
+
+#[test]
+fn a_new_text_is_numbered_and_has_no_scenes() {
+    let (app, _) = app(PretendPainter::default());
+    let book = app.book(&text()).unwrap();
+    assert_eq!(book.pieces.len(), 5);
+    assert_eq!(book.pieces.concat(), TEXT);
+    assert_eq!((book.words, book.story, book.scenes), (17, None, vec![]));
+}
+
+#[test]
+fn scenes_keep_the_words_to_the_letter() {
+    let (_, book) = planned();
+    assert_eq!(words(&book), TEXT);
+    assert_eq!(book.scenes[0].scene.cue, "and ran.");
+    assert_eq!((book.scenes[0].words, book.scenes[1].words), (7, 10));
+}
+
+#[test]
+fn a_part_can_be_planned_anew_and_the_rest_stays() {
+    let (app, before) = planned();
+    let old = ids(&before);
+    let more = vec![scene(3, 3, "red kite"), scene(4, 5, "good night")];
+    let book = app.set_scenes(&text(), more).unwrap();
+    assert_eq!(words(&book), TEXT);
+    assert_eq!(book.scenes.len(), 3);
+    assert_eq!(book.scenes[0], before.scenes[0]);
+
+    // Scene 2 also has piece 3, which must not get lost.
+    let part = app.set_scenes(&text(), vec![scene(1, 1, "woke up")]);
+    assert_eq!(rule(part), DomainError::PiecesLeft { first: 2, last: 2 });
+    assert_eq!(app.book(&text()).unwrap(), book);
+
+    let one = app.set_scenes(&text(), vec![scene(1, 5, "good night")]);
+    let one = one.unwrap();
+    assert_eq!((one.scenes.len(), words(&one).as_str()), (1, TEXT));
+    assert_eq!(ids(&one), [old[1].clone()]);
+}
+
+#[test]
+fn a_new_plan_must_say_which_pictured_scene_is_which() {
+    let (app, book) = planned();
+    let fox = slug("fox");
+    let sheet = image("fox");
+    let mut import = draft();
+    import.session = 9;
+    import.sheets = vec![(fox, sheet)];
+    app.import(import).unwrap();
+    approve(&app);
+    let old = ids(&book)[1].clone();
+    let draw = |scenes| -> DrawPlan {
+        let plan = DrawScenes::plan(&app, &slug("tale"), 1, scenes).unwrap();
+        person::AcceptCost::accept_cost(&app, &plan.quote, plan.cost).unwrap();
+        for scene in &plan.scenes {
+            DrawScenes::draw(&app, &plan.quote, &scene.id).unwrap();
+        }
+        plan
+    };
+    assert_eq!(numbers(&draw(Selection::Missing).scenes), [1, 2]);
+    // Named out of order and twice, drawn once and in order.
+    let again = Selection::These(vec![old.clone(), id("and-ran"), old.clone()]);
+    assert_eq!(numbers(&draw(again).scenes), [1, 2]);
+    let unknown = Selection::These(vec![id("nobody")]);
+    assert!(DrawScenes::plan(&app, &slug("tale"), 1, unknown).is_err());
+
+    let mut more = vec![scene(3, 3, "red kite"), scene(4, 5, "flew off")];
+    let unclear = rule(app.set_scenes(&text(), more.clone()));
+    assert!(matches!(unclear, DomainError::UnclearScenes { .. }));
+    more[1].id = Some(old.clone());
+    let book = app.set_scenes(&text(), more).unwrap();
+    assert_eq!(ids(&book)[2], old);
+}
+
+#[test]
+fn scenes_far_from_the_pace_are_pointed_out() {
+    let (app, _) = planned();
+    let far = |pace, scenes| {
+        let text = BookText { pace, ..text() };
+        let book = app.set_scenes(&text, scenes).unwrap();
+        book.scenes.iter().map(|s| s.far_off).collect::<Vec<_>>()
+    };
+    let all = || vec![scene(1, 5, "good night")];
+    assert_eq!(far(10, all()), [true]);
+    assert_eq!(far(17, all()), [false]);
+    // Too short, but the last has no more words to take.
+    assert_eq!(far(40, all()), [false]);
+    let two = || vec![scene(1, 1, "woke up"), scene(2, 5, "good night")];
+    assert_eq!(far(10, two()), [true, false]);
+}
+
+#[test]
+fn a_story_with_other_words_is_left_alone() {
+    let (app, before) = planned();
+    let other = BookText {
+        text: TEXT.replace("ran", "hopped"),
+        ..text()
+    };
+    let refused = AppError::OtherWords {
+        story: slug("tale"),
+        session: 1,
+    };
+    assert_eq!(app.book(&other).unwrap_err(), refused);
+    assert_eq!(app.set_look(&other, look()).unwrap_err(), refused);
+    let all = vec![scene(1, 5, "good night")];
+    assert_eq!(app.set_scenes(&other, all).unwrap_err(), refused);
+    assert_eq!(app.book(&text()).unwrap(), before);
+    // Another session of the same story knows its characters.
+    let next = BookText {
+        session: 2,
+        ..other
+    };
+    let book = app.book(&next).unwrap();
+    assert!(book.story.is_some() && book.scenes.is_empty());
+
+    // Written by hand, with no words.
+    let mut by_hand = draft();
+    by_hand.session = 3;
+    app.import(by_hand).unwrap();
+    let third = BookText {
+        session: 3,
+        ..text()
+    };
+    assert!(matches!(
+        app.book(&third),
+        Err(AppError::OtherWords { session: 3, .. })
+    ));
+}
+
+#[test]
+fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
+    let (app, _) = app(PretendPainter::costing(1));
+    super::ready(&app);
+    let (tale, fox) = (slug("tale"), slug("fox"));
+    let next = BookText {
+        session: 2,
+        ..text()
+    };
+    let approved = || app.sheet(&tale, &fox).unwrap().approved;
+    let mut look = Look {
+        title: "Another title".into(),
+        ..look()
+    };
+    look.subjects[0].name = "Fox".into();
+    look.subjects
+        .push(subject("owl", SubjectKind::Character, "an owl"));
+    assert_eq!(app.set_look(&next, look.clone()).unwrap(), []);
+    assert!(approved());
+    look.subjects[0].description = "an old fox".into();
+    let redrawn = std::slice::from_ref(&fox);
+    assert_eq!(app.set_look(&next, look.clone()).unwrap(), *redrawn);
+    assert!(!approved());
+    approve(&app);
+    look.style = "oil".into();
+    assert_eq!(app.set_look(&next, look).unwrap(), *redrawn);
+    assert!(!approved());
+}
+
+#[test]
+fn what_a_model_writes_is_kept_short_and_on_one_line() {
+    let (app, _) = planned();
+    let mut odd = look();
+    odd.subjects[0].description = " a red\n\nfox\u{1b}[2K ".into();
+    app.set_look(&text(), odd).unwrap();
+    let story = app.book(&text()).unwrap().story.unwrap();
+    assert_eq!(story.subjects[0].description, "a red fox[2K");
+
+    let mut long = look();
+    long.subjects[0].description = "x".repeat(801);
+    let mut many = look();
+    many.subjects = (0..31)
+        .map(|i| subject(&format!("s{i}"), SubjectKind::Thing, "a thing"))
+        .collect();
+    let mut twice = look();
+    twice.subjects.push(look().subjects[0].clone());
+    for bad in [long, many, twice] {
+        assert!(app.set_look(&text(), bad).is_err());
+    }
+    let crowd: Vec<_> = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|n| subject(n, SubjectKind::Character, "someone"))
+        .collect();
+    let names: Vec<_> = crowd.iter().map(|s| s.slug.clone()).collect();
+    let subjects = Look {
+        subjects: crowd,
+        ..look()
+    };
+    app.set_look(&text(), subjects).unwrap();
+    let mut all = scene(1, 5, "good night");
+    all.subjects = names;
+    let error = rule(app.set_scenes(&text(), vec![all.clone()]));
+    assert_eq!(error, DomainError::TooManyCharacters { scene: 1, count: 5 });
+    all.subjects = vec![slug("ghost")];
+    let error = rule(app.set_scenes(&text(), vec![all]));
+    assert!(matches!(error, DomainError::UnknownSubject { .. }));
+    assert!(matches!(
+        rule(app.set_scenes(&text(), vec![])),
+        DomainError::Empty(_)
+    ));
+}
+
+#[test]
+fn the_number_of_pictures_has_a_limit() {
+    let (app, _) = app(PretendPainter::costing(Cost::ZERO.as_micros()));
+    let long = BookText {
+        text: "A word. ".repeat(1_001),
+        ..text()
+    };
+    let error = rule(app.book(&long));
+    assert!(matches!(error, DomainError::TooManyPictures { .. }));
+    let calm = BookText { pace: 11, ..long };
+    assert!(app.book(&calm).is_ok());
+    let error = rule(app.book(&BookText { pace: 0, ..text() }));
+    assert!(matches!(error, DomainError::BadPace { .. }));
+}

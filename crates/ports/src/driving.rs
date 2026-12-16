@@ -1,6 +1,6 @@
 use domain::{
-    Attempt, Cost, DomainError, Image, PictureName, RemovedScene, Scene, SceneId, SceneName,
-    SceneRef, Sheet, Slug, Story, Subject, WrittenScene,
+    Attempt, Cost, DomainError, Image, PictureName, PlannedScene, RemovedScene, Scene, SceneId,
+    SceneName, SceneRef, Sheet, Slug, Span, Story, Subject, WrittenScene,
 };
 
 use crate::{
@@ -46,6 +46,11 @@ pub enum AppError {
          before approving it. Nothing was approved"
     )]
     SheetReplaced(Slug),
+    #[error(
+        "session {session} of {story} already has other words in it. Nothing was changed. \
+         Give this text another session or another story name"
+    )]
+    OtherWords { story: Slug, session: u32 },
     #[error("no language model was chosen")]
     NoThinker,
     #[error("{0}. Nothing was sent")]
@@ -91,6 +96,61 @@ pub trait ImportStory: Send + Sync {
     fn import(&self, draft: Draft) -> AppResult<Imported>;
 }
 
+/// A text that is read aloud, and the session it becomes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookText {
+    pub story: Slug,
+    pub session: u32,
+    pub text: String,
+    /// How many words should go with each picture.
+    pub pace: u32,
+}
+
+/// How far a text is on its way to a book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Book {
+    /// The text, cut up as [`domain::Manuscript`] does. The first is number 1.
+    pub pieces: Vec<String>,
+    pub words: usize,
+    /// With everyone that earlier sessions mention.
+    pub story: Option<Story>,
+    /// All of them or none: together they have every word of the text.
+    pub scenes: Vec<PlacedScene>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlacedScene {
+    pub scene: Scene,
+    pub span: Span,
+    pub words: usize,
+    /// It has far more or far fewer words than the pace asks for, and could have
+    /// another number of them.
+    pub far_off: bool,
+}
+
+/// What every picture in a story shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    pub title: String,
+    pub style: String,
+    /// Those that are new or change. The others stay as they are.
+    pub subjects: Vec<Subject>,
+}
+
+/// Turns a text into scenes. Whoever plans them names the words by number and
+/// never writes them, so they stay the author's.
+pub trait PlanBook: Send + Sync {
+    /// Fails if the session holds other words than these.
+    fn book(&self, text: &BookText) -> AppResult<Book>;
+    /// Returns whose sheet does not fit the new look. Those sheets are not
+    /// approved any more.
+    fn set_look(&self, text: &BookText, look: Look) -> AppResult<Vec<Slug>>;
+    /// Puts these scenes in place of the ones that have their words now. Together
+    /// with the scenes that stay, they must use every piece once. Pictures stay
+    /// with their own scene, as in [`ImportStory::import`].
+    fn set_scenes(&self, text: &BookText, scenes: Vec<PlannedScene>) -> AppResult<Book>;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneState {
     pub scene: Scene,
@@ -124,6 +184,8 @@ pub enum Selection {
     Missing,
     /// One scene, again if it already has a picture.
     Scene(SceneRef),
+    /// These, again if they already have one, in the session's order.
+    These(Vec<SceneId>),
 }
 
 /// Names one quote. Knowing it gives no right to spend: only a person can accept
