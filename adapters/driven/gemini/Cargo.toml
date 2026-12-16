@@ -21,3 +21,4 @@ ureq.workspace = true
 
 [dev-dependencies]
 fakes.workspace = true
+ports = { workspace = true, features = ["testing"] }

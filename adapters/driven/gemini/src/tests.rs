@@ -1,3 +1,5 @@
+mod thinking;
+
 use std::{net::TcpListener, sync::Arc, time::Duration};
 
 use domain::{ApiKey, Cost, Image, ImageFormat};

@@ -35,13 +35,18 @@ pub struct StandIn {
 impl StandIn {
     /// Answers every request the same way, so a retry would be counted.
     pub fn start(answer: Answer) -> Self {
+        Self::answering(move |_| answer.clone())
+    }
+
+    /// Answers each request as `answer` says, given its body.
+    pub fn answering(mut answer: impl FnMut(&Value) -> Answer + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let received = Arc::new(Mutex::new(Vec::new()));
         let log = received.clone();
         thread::spawn(move || {
             for stream in listener.incoming() {
-                serve(stream.unwrap(), &answer, &log);
+                serve(stream.unwrap(), &mut answer, &log);
             }
         });
         Self { url, received }
@@ -90,7 +95,45 @@ pub fn picture_reply(picture: &[u8]) -> String {
     .to_string()
 }
 
-fn serve(stream: TcpStream, answer: &Answer, log: &Mutex<Vec<Received>>) {
+/// What the thinking model replies when it only says something.
+pub fn says(text: &str) -> String {
+    let content = json!([{"type": "text", "text": text}]);
+    thinking_reply(
+        "completed",
+        vec![json!({"type": "model_output", "content": content})],
+    )
+}
+
+/// What it replies when it uses tools: each with its id, name and arguments.
+pub fn calls(calls: &[(&str, &str, Value)]) -> String {
+    let steps = calls.iter().map(|(id, name, arguments)| {
+        json!({"type": "function_call", "id": id, "name": name, "arguments": arguments})
+    });
+    thinking_reply("requires_action", steps.collect())
+}
+
+/// A reply in the documented shape: 500 tokens in, 300 out, 700 of thinking.
+pub fn thinking_reply(status: &str, mut steps: Vec<Value>) -> String {
+    steps.insert(0, json!({"type": "thought", "signature": "c2lnbmVk+/="}));
+    json!({
+        "id": "v1_test",
+        "model": "gemini-4-hydrogen",
+        "object": "interaction",
+        "status": status,
+        "steps": steps,
+        "usage": {
+            "total_input_tokens": 500,
+            "total_output_tokens": 300,
+            "total_thought_tokens": 700,
+            "total_cached_tokens": 0,
+            "total_tool_use_tokens": 0,
+            "total_tokens": 1500,
+        },
+    })
+    .to_string()
+}
+
+fn serve(stream: TcpStream, answer: &mut impl FnMut(&Value) -> Answer, log: &Mutex<Vec<Received>>) {
     let mut reader = BufReader::new(stream);
     let mut head = String::new();
     while !head.ends_with("\r\n\r\n") {
@@ -105,10 +148,9 @@ fn serve(stream: TcpStream, answer: &Answer, log: &Mutex<Vec<Received>>) {
         .map_or(0, |(_, value)| value.trim().parse().unwrap());
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    log.lock().unwrap().push(Received {
-        head,
-        body: serde_json::from_slice(&body).unwrap(),
-    });
+    let body = serde_json::from_slice(&body).unwrap();
+    let answer = answer(&body);
+    log.lock().unwrap().push(Received { head, body });
     match answer {
         Answer::Reply(status, text) => {
             let reply = format!(

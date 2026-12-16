@@ -1,5 +1,6 @@
 //! Google's prices for `gemini-nano-banana-3`, standard tier, checked 2026-12-15:
 //! <https://ai.google.dev/gemini-api/docs/pricing#gemini-nano-banana-3>
+//! Those for the thinking model are in `thinker`.
 
 use domain::Cost;
 use serde::Deserialize;
