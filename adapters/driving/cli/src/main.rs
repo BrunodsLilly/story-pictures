@@ -20,7 +20,10 @@ use clap::{Parser, Subcommand, ValueEnum};
 use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
     driven::KeyStore,
-    driving::{AppError, BookletOrder, Edition, Imported, SceneState, Selection, SessionState},
+    driving::{
+        AppError, BookletOrder, Edition, Imported, SceneState, Selection, SessionState,
+        SheetSelection,
+    },
 };
 
 #[derive(Parser)]
@@ -32,7 +35,7 @@ struct Args {
     /// Folder for stories and pictures
     #[arg(long, env = "STORY_HOME", global = true)]
     home: Option<PathBuf>,
-    /// Who draws. Only `draw` needs it, except that pretend pictures have their
+    /// Who draws. Only `draw` and `sheets` need it, except that pretend pictures have their
     /// own library: to work there, give `--painter pretend` to every command
     #[arg(long, value_enum, global = true)]
     painter: Option<PainterName>,
@@ -102,6 +105,16 @@ enum Command {
     Import { file: PathBuf },
     /// Show which number and id each scene has, and the state of its picture
     Scenes { story: String, session: u32 },
+    /// Draw a reference sheet for everyone and everything that has none yet, from
+    /// their descriptions
+    Sheets {
+        story: String,
+        /// Draw only these, again if they already have one
+        subjects: Vec<String>,
+        /// Do not ask before spending money
+        #[arg(long)]
+        yes: bool,
+    },
     /// Approve reference sheets after looking at them
     Approve {
         story: String,
@@ -219,6 +232,15 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         Command::Scenes { story, session } => {
             let state = app.scenes.scenes(&Slug::parse(&story)?, session)?;
             show_scenes(around, session, &state)?;
+        }
+        Command::Sheets {
+            story,
+            subjects,
+            yes,
+        } => {
+            let subjects = subjects.iter().map(|s| Slug::parse(s));
+            let subjects = subjects.collect::<Result<Vec<_>, _>>()?;
+            draw_sheets(&app, around, painter, &Slug::parse(&story)?, subjects, yes)?;
         }
         Command::Approve { story, subjects } => {
             let story = Slug::parse(&story)?;
@@ -415,10 +437,7 @@ fn draw(
         return Ok(());
     }
     let total = plan.scenes.len();
-    let note = match painter {
-        Some(PainterName::Pretend) => " (Pretend pictures.)",
-        Some(PainterName::Gemini) | None => "",
-    };
+    let note = pretend_note(painter);
     writeln!(around.out, "{total} to draw, about {}.{note}", plan.cost)?;
     if !yes && plan.cost > Cost::ZERO && !confirm(around)? {
         writeln!(around.out, "Nothing drawn.")?;
@@ -428,10 +447,7 @@ fn draw(
     for (done, scene) in (1..).zip(plan.scenes) {
         let new = app.draw.draw(&plan.quote, &scene.id)?;
         let attempt = new.attempt;
-        let cost = match attempt.cost {
-            Cost::ZERO => String::new(),
-            cost => format!(", {cost}"),
-        };
+        let cost = paid(attempt.cost);
         writeln!(
             around.out,
             "[{done}/{total}] {}, attempt {}{cost}: {}",
@@ -443,11 +459,82 @@ fn draw(
     Ok(())
 }
 
+fn draw_sheets(
+    app: &App,
+    around: &mut Surroundings<'_>,
+    painter: Option<PainterName>,
+    story: &Slug,
+    subjects: Vec<Slug>,
+    yes: bool,
+) -> Result<(), Box<dyn Error>> {
+    let selection = if subjects.is_empty() {
+        SheetSelection::Missing
+    } else {
+        SheetSelection::These(subjects)
+    };
+    let plan = match app.draw_sheets.plan(story, selection) {
+        Err(AppError::NoPainter) => return Err(PAINTERS.trim_end().into()),
+        other => other?,
+    };
+    if plan.subjects.is_empty() {
+        writeln!(around.out, "Everyone and everything already has a sheet.")?;
+        return Ok(());
+    }
+    let names: Vec<_> = plan.subjects.iter().map(|s| s.slug.as_str()).collect();
+    let names = names.join(" ");
+    let total = plan.subjects.len();
+    let note = pretend_note(painter);
+    writeln!(
+        around.out,
+        "{total} to draw, about {}: {names}.{note}",
+        plan.cost
+    )?;
+    if !yes && plan.cost > Cost::ZERO && !confirm(around)? {
+        writeln!(around.out, "Nothing drawn.")?;
+        return Ok(());
+    }
+    app.person.cost.accept_cost(&plan.quote, plan.cost)?;
+    for (done, subject) in (1..).zip(&plan.subjects) {
+        let new = app.draw_sheets.draw(&plan.quote, &subject.slug)?;
+        writeln!(
+            around.out,
+            "[{done}/{total}] {}{}: {}",
+            subject.slug,
+            paid(new.cost),
+            app.pictures.join(new.sheet.file.as_str()).display()
+        )?;
+    }
+    let option = library_option(painter);
+    writeln!(
+        around.out,
+        "Look at them, then run:\n  story approve {story} {names}{option}"
+    )?;
+    Ok(())
+}
+
+fn pretend_note(painter: Option<PainterName>) -> &'static str {
+    match painter {
+        Some(PainterName::Pretend) => " (Pretend pictures.)",
+        Some(PainterName::Gemini) | None => "",
+    }
+}
+
+/// What a finished picture cost, if anything.
+fn paid(cost: Cost) -> String {
+    match cost {
+        Cost::ZERO => String::new(),
+        cost => format!(", {cost}"),
+    }
+}
+
+const PAINTERS: &str = "say who draws:
+  --painter pretend   free placeholder cards, in their own library
+  --painter gemini    Google's Nano Banana 3, paid for with your API key
+";
+
 fn who_draws(story: &Slug, session: u32) -> String {
     format!(
-        "say who draws:\n  \
-         --painter pretend   free placeholder cards, in their own library\n  \
-         --painter gemini    Google's Nano Banana 3, paid for with your API key\n\
+        "{PAINTERS}\
          Or make the pictures yourself in another app:\n  \
          story prompts {story} {session}\n  \
          story use {story} {session} SCENE FILE"

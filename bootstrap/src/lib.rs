@@ -11,7 +11,9 @@ use html::HtmlRenderer;
 use person::{AcceptCost, ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
-    driving::{DrawByHand, DrawScenes, ImportStory, MakeBooklet, ShowScenes, ShowSheets},
+    driving::{
+        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBooklet, ShowScenes, ShowSheets,
+    },
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
@@ -56,6 +58,7 @@ pub struct App {
     pub scenes: Arc<dyn ShowScenes>,
     pub sheets: Arc<dyn ShowSheets>,
     pub draw: Arc<dyn DrawScenes>,
+    pub draw_sheets: Arc<dyn DrawSheets>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
     pub person: Person,
@@ -111,6 +114,7 @@ pub fn start(config: Config) -> PortResult<App> {
         scenes: app.clone(),
         sheets: app.clone(),
         draw: app.clone(),
+        draw_sheets: app.clone(),
         by_hand: app.clone(),
         booklet: app.clone(),
         person: Person {

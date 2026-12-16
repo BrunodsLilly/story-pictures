@@ -1,6 +1,6 @@
 use domain::{
     Attempt, Cost, DomainError, Image, PictureName, RemovedScene, Scene, SceneId, SceneName,
-    SceneRef, Sheet, Slug, Story, WrittenScene,
+    SceneRef, Sheet, Slug, Story, Subject, WrittenScene,
 };
 
 use crate::{
@@ -34,6 +34,11 @@ pub enum AppError {
          painter or the price. Ask for a new quote. Nothing was sent"
     )]
     QuoteOutOfDate(SceneId),
+    #[error(
+        "{0} changed after the cost of its sheet was accepted: its description, the style, the \
+         painter or the price. Ask for a new quote. Nothing was sent"
+    )]
+    SheetQuoteOutOfDate(Slug),
     #[error("the sheet for {subject} cannot be opened. Nothing was sent ({cause})")]
     UnusableSheet { subject: Slug, cause: PortError },
     #[error(
@@ -164,6 +169,44 @@ pub trait DrawScenes: Send + Sync {
         scene: &SceneRef,
         attempt: u32,
     ) -> AppResult<SceneName>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SheetSelection {
+    /// Everyone and everything in the story that has no sheet yet.
+    Missing,
+    /// These, again if they already have one.
+    These(Vec<Slug>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetPlan {
+    pub quote: QuoteId,
+    pub subjects: Vec<Subject>,
+    /// For all the sheets together.
+    pub cost: Cost,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSheet {
+    /// Not approved yet, whatever the one before it was.
+    pub sheet: Sheet,
+    pub cost: Cost,
+}
+
+/// Draws reference sheets from the fixed descriptions and the style. It has the
+/// same lock as [`DrawScenes`]: a quote, a person's yes, and one picture for it.
+pub trait DrawSheets: Send + Sync {
+    /// Fails if the app was started without a painter, or the painter could not
+    /// draw.
+    fn ready(&self) -> AppResult<()>;
+    /// Adds up the cost. Draws nothing. The quote holds while the app runs, and
+    /// for exactly this work.
+    fn plan(&self, story: &Slug, selection: SheetSelection) -> AppResult<SheetPlan>;
+    /// Draws one sheet of a quote that a person accepted, and makes it the
+    /// subject's current one. Earlier files are kept. Otherwise as
+    /// [`DrawScenes::draw`].
+    fn draw(&self, quote: &QuoteId, subject: &Slug) -> AppResult<NewSheet>;
 }
 
 /// What to give another app so that it draws one scene.

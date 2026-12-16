@@ -272,3 +272,30 @@ fn a_scene_put_in_the_middle_takes_no_picture_from_another() {
     let told = run.pretend(&["draw", "lantern-fox", "1"]);
     assert!(told.contains("already has a picture"), "{told}");
 }
+
+#[test]
+fn sheets_are_drawn_by_a_command_of_their_own() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    run.pretend(&["import", example().to_str().unwrap()]);
+    let refused = run.fails(&["sheets", "lantern-fox"]);
+    assert!(refused.contains("say who draws"), "{refused}");
+    // Only the wood has none.
+    let told = run.pretend(&["sheets", "lantern-fox"]);
+    assert!(
+        told.contains("1 to draw, about $0.00: birch-wood. (Pretend"),
+        "{told}"
+    );
+    assert!(told.contains("[1/1] birch-wood: /"), "{told}");
+    let next = "story approve lantern-fox birch-wood --painter pretend\n";
+    assert!(told.ends_with(next), "{told}");
+    let told = run.pretend(&["sheets", "lantern-fox"]);
+    assert!(told.contains("already has a sheet"), "{told}");
+
+    run.pretend(&["approve", "lantern-fox", "fen", "odile", "birch-wood"]);
+    let told = run.pretend(&["sheets", "lantern-fox", "birch-wood"]);
+    assert!(told.contains("birch-wood-2.svg"), "{told}");
+    let refused = run.fails(&["--painter", "pretend", "draw", "lantern-fox", "1"]);
+    assert!(refused.contains("birch-wood is not approved"), "{refused}");
+}

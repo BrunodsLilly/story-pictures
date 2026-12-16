@@ -1,6 +1,6 @@
 //! Builds prompts from the story's fixed descriptions, word for word.
 
-use domain::{CastMember, Scene, Story, SubjectKind};
+use domain::{CastMember, Scene, Story, Subject, SubjectKind};
 
 /// The sentences around the user's own words.
 struct Wording {
@@ -31,6 +31,41 @@ const EARLIER: &[Wording] = &[Wording {
     always: "\nShow each character only once. Add no text or lettering.\n\
              Make it friendly and not scary for a small child.\n",
 }];
+
+/// One picture that fixes what a subject looks like, for scenes to be drawn from.
+pub fn sheet_prompt(story: &Story, subject: &Subject) -> String {
+    let name = subject.name.trim();
+    let (views, same) = match subject.kind {
+        SubjectKind::Character => (
+            format!(
+                "Draw a character reference sheet of {name}: the same character three times on a \
+                 plain cream background, in front view, in side view, and in full body walking."
+            ),
+            "Same face, body shape, clothes and colors in all three views. Show the whole \
+             character each time, and nobody else.",
+        ),
+        SubjectKind::Place => (
+            format!(
+                "Draw a setting reference sheet of {name}: three views of the same place, with no \
+                 people and no animals. Show all of it, then two of its parts from closer by."
+            ),
+            "Same shapes, materials and colors in all three views.",
+        ),
+        SubjectKind::Thing => (
+            format!(
+                "Draw a reference sheet of {name}: the same thing three times on a plain cream \
+                 background, from the front, from the side, and from above at an angle."
+            ),
+            "Same shape, materials and colors in all three views. Show nobody and nothing else.",
+        ),
+    };
+    format!(
+        "{views}\n{name}: {}\n{same} Add no text or lettering. \
+         Make it friendly and not scary for a small child.\nStyle: {}\n",
+        subject.description.trim(),
+        story.style.trim()
+    )
+}
 
 /// The order of `cast` is the order in which sheets must be attached.
 pub fn scene_prompt(story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> String {
@@ -199,6 +234,24 @@ mod tests {
                 recast[0].subject = &redescribed;
                 assert!(!same_words(saved, story, scene, &recast));
                 assert!(!same_words(saved, story, scene, &cast[..2]));
+            }
+        });
+    }
+
+    #[test]
+    fn a_sheet_shows_a_character_a_place_and_a_thing_each_in_its_own_way() {
+        check(|story, _, _| {
+            let prompt = |kind| sheet_prompt(story, &subject("x", "Oak Hill", kind, " tall, old "));
+            for (kind, expected) in [
+                (SubjectKind::Character, "the same character three times"),
+                (SubjectKind::Place, "with no people and no animals"),
+                (SubjectKind::Thing, "the same thing three times"),
+            ] {
+                let prompt = prompt(kind);
+                assert!(prompt.contains(expected), "{prompt}");
+                assert!(prompt.contains("\nOak Hill: tall, old\n"), "{prompt}");
+                assert!(prompt.contains("no text or lettering"), "{prompt}");
+                assert!(prompt.ends_with("Style: soft watercolor\n"), "{prompt}");
             }
         });
     }

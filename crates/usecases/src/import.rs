@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use domain::{Scene, Session, Sheet};
+use domain::{Scene, Session};
 use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported};
 
 use crate::UseCases;
@@ -40,17 +40,7 @@ impl ImportStory for UseCases {
             {
                 continue;
             }
-            let file = self
-                .pictures
-                .save(&format!("{slug}/sheets/{subject}"), &image)?;
-            self.library.save_sheet(
-                &slug,
-                &Sheet {
-                    subject,
-                    file,
-                    approved: false,
-                },
-            )?;
+            self.add_sheet(&slug, &subject, &image)?;
         }
         let sheets = self.library.sheets(&slug)?;
         let unapproved = sheets.into_iter().filter(|s| !s.approved);

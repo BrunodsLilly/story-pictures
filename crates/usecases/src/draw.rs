@@ -5,7 +5,10 @@ use ports::{
     driving::{AppError, AppResult, DrawPlan, DrawScenes, NewPicture, QuoteId, Selection},
 };
 
-use crate::{Loaded, Made, UseCases, quotes::Job};
+use crate::{
+    Loaded, Made, UseCases,
+    quotes::{Job, Work},
+};
 
 impl AcceptCost for UseCases {
     fn accept_cost(&self, quote: &QuoteId, cost: Cost) -> AppResult<()> {
@@ -23,8 +26,10 @@ fn job(loaded: &Loaded, scene: &Scene, painter: &dyn Painter) -> AppResult<Job> 
         .collect();
     Ok(Job {
         story: loaded.story.slug.clone(),
-        session: loaded.session.number,
-        scene: scene.id.clone(),
+        work: Work::Scene {
+            session: loaded.session.number,
+            id: scene.id.clone(),
+        },
         model: painter.model().to_owned(),
         prompt,
         cost: painter.estimate(sheets.len()),
@@ -54,8 +59,14 @@ impl DrawScenes for UseCases {
 
     fn draw(&self, quote: &QuoteId, scene: &SceneId) -> AppResult<NewPicture> {
         let painter = self.painter()?;
-        let accepted = self.quotes.accepted(quote, scene)?;
-        let loaded = self.load(&accepted.story, accepted.session)?;
+        let accepted = self.quotes.accepted(
+            quote,
+            |work| matches!(work, Work::Scene { id, .. } if id == scene),
+        )?;
+        let Work::Scene { session, .. } = accepted.work else {
+            return Err(AppError::NotQuoted);
+        };
+        let loaded = self.load(&accepted.story, session)?;
         // Also when the scene is gone or a rule now stops it: a new plan says why.
         let scene = loaded
             .scene(&SceneRef::Id(scene.clone()))
@@ -81,20 +92,14 @@ impl DrawScenes for UseCases {
             sheets,
         };
         // Before sending, because a request that fails may still be charged.
-        self.quotes.use_up(quote, &scene.id)?;
+        self.quotes.use_up(quote, &accepted.work)?;
         let painting = painter.paint(&request)?;
         let made = Made {
             by: painter.model(),
             prompt: request.prompt,
             cost: painting.cost,
         };
-        self.add_picture(
-            &accepted.story,
-            accepted.session,
-            scene,
-            &painting.image,
-            made,
-        )
+        self.add_picture(&accepted.story, session, scene, &painting.image, made)
     }
 
     fn choose(

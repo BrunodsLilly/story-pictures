@@ -9,13 +9,19 @@ use ports::driving::{AppError, AppResult, QuoteId};
 /// Quotes nobody has accepted are forgotten beyond this many, oldest first.
 const MOST_WAITING: usize = 100;
 
-/// Everything that is fixed by a yes to drawing one scene. Drawing sends this
-/// and nothing else, and only while the story still asks for exactly this.
+/// What one picture is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Work {
+    Scene { session: u32, id: SceneId },
+    Sheet(Slug),
+}
+
+/// Everything that is fixed by a yes to one picture. Drawing sends this and
+/// nothing else, and only while the story still asks for exactly this.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Job {
     pub story: Slug,
-    pub session: u32,
-    pub scene: SceneId,
+    pub work: Work,
     pub model: String,
     pub prompt: String,
     /// With their subjects, in the order the prompt numbers them. A saved
@@ -78,12 +84,12 @@ impl Quotes {
         Ok(())
     }
 
-    /// What was accepted for this scene and not drawn yet.
-    pub(crate) fn accepted(&self, id: &QuoteId, scene: &SceneId) -> AppResult<Job> {
+    /// What was accepted for this picture and not drawn yet.
+    pub(crate) fn accepted(&self, id: &QuoteId, wanted: impl Fn(&Work) -> bool) -> AppResult<Job> {
         let quotes = self.all();
         let quote = quotes.iter().find(|q| q.id == *id);
         let quote = quote.ok_or(AppError::NotQuoted)?;
-        let job = quote.jobs.iter().find(|j| j.scene == *scene);
+        let job = quote.jobs.iter().find(|j| wanted(&j.work));
         let job = job.ok_or(AppError::NotQuoted)?;
         if !quote.accepted {
             return Err(AppError::NotAccepted);
@@ -91,12 +97,12 @@ impl Quotes {
         Ok(job.clone())
     }
 
-    /// Takes the scene out of the quote. Of two calls at once, one fails.
-    pub(crate) fn use_up(&self, id: &QuoteId, scene: &SceneId) -> AppResult<()> {
+    /// Takes the picture out of the quote. Of two calls at once, one fails.
+    pub(crate) fn use_up(&self, id: &QuoteId, work: &Work) -> AppResult<()> {
         let mut quotes = self.all();
         let quote = quotes.iter_mut().find(|q| q.id == *id && q.accepted);
         let jobs = &mut quote.ok_or(AppError::NotQuoted)?.jobs;
-        let job = jobs.iter().position(|j| j.scene == *scene);
+        let job = jobs.iter().position(|j| j.work == *work);
         jobs.remove(job.ok_or(AppError::NotQuoted)?);
         quotes.retain(|q| !q.accepted || !q.jobs.is_empty());
         Ok(())

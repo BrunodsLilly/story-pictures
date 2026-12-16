@@ -110,10 +110,7 @@ struct Made<'a> {
 impl UseCases {
     fn load(&self, story: &Slug, session: u32) -> AppResult<Loaded> {
         Ok(Loaded {
-            story: self
-                .library
-                .story(story)?
-                .ok_or_else(|| AppError::NotFound(format!("story called {story}")))?,
+            story: self.story(story)?,
             session: self
                 .library
                 .session(story, session)?
@@ -121,6 +118,11 @@ impl UseCases {
             sheets: self.library.sheets(story)?,
             attempts: self.library.attempts(story, session)?,
         })
+    }
+
+    fn story(&self, story: &Slug) -> AppResult<Story> {
+        let found = self.library.story(story)?;
+        found.ok_or_else(|| AppError::NotFound(format!("story called {story}")))
     }
 
     fn painter(&self) -> AppResult<&dyn Painter> {
