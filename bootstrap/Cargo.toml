@@ -12,6 +12,7 @@ fakes.workspace = true
 files.workspace = true
 gemini.workspace = true
 html.workspace = true
+person.workspace = true
 ports.workspace = true
 shrink.workspace = true
 sqlite.workspace = true

@@ -7,11 +7,10 @@ use fakes::PretendPainter;
 use files::PictureFolder;
 use gemini::GeminiPainter;
 use html::HtmlRenderer;
+use person::{ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
-    driving::{
-        DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets, ShowScenes,
-    },
+    driving::{DrawByHand, DrawScenes, ImportStory, MakeBooklet, ShowScenes},
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
@@ -36,16 +35,22 @@ pub struct Config {
     pub gemini_url: Option<String>,
 }
 
+/// An agent may be handed any of these except `person`.
 pub struct App {
     pub import: Arc<dyn ImportStory>,
-    pub sheets: Arc<dyn PrepareSheets>,
     pub scenes: Arc<dyn ShowScenes>,
     pub draw: Arc<dyn DrawScenes>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
-    pub key: Arc<dyn KeepKey>,
+    pub person: Person,
     /// Where pictures are kept, for showing a path to the user.
     pub pictures: PathBuf,
+}
+
+/// What only a person may do. Never give these to an agent.
+pub struct Person {
+    pub sheets: Arc<dyn ApproveSheets>,
+    pub key: Arc<dyn KeepKey>,
 }
 
 /// The Mac's login Keychain.
@@ -83,12 +88,14 @@ pub fn start(config: Config) -> PortResult<App> {
     });
     Ok(App {
         import: app.clone(),
-        sheets: app.clone(),
         scenes: app.clone(),
         draw: app.clone(),
         by_hand: app.clone(),
         booklet: app.clone(),
-        key: app,
+        person: Person {
+            sheets: app.clone(),
+            key: app,
+        },
         pictures,
     })
 }

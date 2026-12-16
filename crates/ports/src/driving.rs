@@ -82,15 +82,6 @@ pub trait ShowScenes: Send + Sync {
     fn scenes(&self, story: &Slug, session: u32) -> AppResult<SessionState>;
 }
 
-pub trait PrepareSheets: Send + Sync {
-    fn approve(&self, story: &Slug, subject: &Slug) -> AppResult<()>;
-}
-
-pub trait KeepKey: Send + Sync {
-    /// Stores the painter's API key, replacing any earlier one.
-    fn keep(&self, key: &str) -> AppResult<()>;
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selection {
     /// Scenes with no picture yet.

@@ -1,5 +1,6 @@
 use domain::ApiKey;
-use ports::driving::{AppResult, KeepKey};
+use person::KeepKey;
+use ports::driving::AppResult;
 
 use crate::UseCases;
 

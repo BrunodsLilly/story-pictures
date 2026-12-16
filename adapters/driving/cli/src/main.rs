@@ -186,7 +186,8 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         Command::Key {
             command: KeyCommand::Set,
         } => {
-            app.key
+            app.person
+                .key
                 .keep(&(around.ask_secret)("Gemini API key (it will not show): ")?)?;
             writeln!(around.out, "Stored in the Keychain.")?;
         }
@@ -203,7 +204,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         Command::Approve { story, subjects } => {
             let story = Slug::parse(&story)?;
             for subject in subjects {
-                app.sheets.approve(&story, &Slug::parse(&subject)?)?;
+                app.person.sheets.approve(&story, &Slug::parse(&subject)?)?;
                 writeln!(around.out, "Approved {subject}.")?;
             }
         }

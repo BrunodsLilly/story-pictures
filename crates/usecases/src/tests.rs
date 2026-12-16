@@ -7,9 +7,10 @@ use domain::{
 use fakes::{
     CuttingShrinker, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter,
 };
+use person::{ApproveSheets, KeepKey};
 use ports::driving::{
-    AppError, BookletOrder, Draft, DrawByHand, DrawScenes, Edition, ImportStory, KeepKey,
-    MakeBooklet, PrepareSheets, Selection, ShowScenes,
+    AppError, BookletOrder, Draft, DrawByHand, DrawScenes, Edition, ImportStory, MakeBooklet,
+    Selection, ShowScenes,
 };
 
 use crate::UseCases;

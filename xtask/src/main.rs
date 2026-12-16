@@ -10,7 +10,7 @@ use std::{
 
 use cargo_metadata::{DependencyKind, MetadataCommand, Package};
 
-const CRATES: &[&str] = &["domain", "prompts", "ports", "usecases"];
+const CRATES: &[&str] = &["domain", "person", "prompts", "ports", "usecases"];
 
 /// The workspace crates each crate may use. Test-only dependencies are free.
 fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
@@ -18,7 +18,8 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("domain", &[][..]),
         ("prompts", &["domain"]),
         ("ports", &["domain"]),
-        ("usecases", &["domain", "ports", "prompts"]),
+        ("person", &["domain", "ports"]),
+        ("usecases", &["domain", "person", "ports", "prompts"]),
         ("fakes", &["domain", "ports"]),
         ("files", &["domain", "ports"]),
         ("gemini", &["domain", "ports"]),
@@ -29,11 +30,15 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         (
             "bootstrap",
             &[
-                "fakes", "files", "gemini", "html", "keychain", "ports", "shrink", "sqlite",
-                "usecases",
+                "fakes", "files", "gemini", "html", "keychain", "person", "ports", "shrink",
+                "sqlite", "usecases",
             ],
         ),
         ("cli", &["bootstrap", "domain", "ports"]),
+        // Not built yet, but its limits are fixed. Whatever runs an AI agent gets
+        // its tools handed to it as `ports::driving` traits. It must never use
+        // `person`, nor `bootstrap` or `usecases`, which lead to `person`.
+        ("agent", &["domain", "ports"]),
         ("xtask", &[]),
     ])
 }

@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
 use domain::{Scene, Session, Sheet, Slug};
-use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported, PrepareSheets};
+use person::ApproveSheets;
+use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported};
 
 use crate::UseCases;
 
@@ -63,7 +64,7 @@ impl ImportStory for UseCases {
     }
 }
 
-impl PrepareSheets for UseCases {
+impl ApproveSheets for UseCases {
     fn approve(&self, story: &Slug, subject: &Slug) -> AppResult<()> {
         let mut sheet = self
             .library
