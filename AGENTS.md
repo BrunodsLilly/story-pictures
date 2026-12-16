@@ -13,6 +13,8 @@ Not built yet: `pacing`, and the plan, check and page-photo steps; then `web`, `
 
 ## Rules that must hold
 - Prompts come only from `prompts`, with descriptions word for word. Every scene is drawn from approved sheets, never from another scene.
+- Sheets fix how the cast looks, never pose or expression; those come from the scene, whose own words win. Keep the fixed wording general: it must also suit a sleeping scene and one with only a place.
+- Only the user's words (moment, subjects, style) make a picture outdated, not ours. To change the fixed wording in `prompts`, copy `CURRENT` into `EARLIER` first, and never edit an earlier one. If the layout changes too, keep the old layout for the earlier wordings.
 - At most 4 characters, and 10 sheets for places and things, in one picture (`domain::cast`).
 - Save the picture file first, then its record. Never overwrite a picture: a redo is a new attempt.
 - The database stores picture names relative to the store, never full paths.

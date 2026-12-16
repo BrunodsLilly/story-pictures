@@ -96,7 +96,7 @@ Stories live in `~/Library/Application Support/story-pictures`. Change that with
 
 ## Writing a story file
 
-See [examples/lantern-fox.toml](examples/lantern-fox.toml). Descriptions go into every prompt word for word. A character needs a sheet; a place or thing can go by its description. A scene can have up to 4 characters, and up to 10 sheets for places and things. For real pictures, sheets must be PNG, JPEG or WebP. A later session only has to describe who is new. Put your own files in `books/`, which git ignores.
+See [examples/lantern-fox.toml](examples/lantern-fox.toml). Descriptions go into every prompt word for word. The app already asks for natural poses and clear feelings, and says that the sheets only show what everyone looks like, so `style` needs only the look of the pictures. Say what each character does and feels in the scene's `moment`; those words come first. A character needs a sheet; a place or thing can go by its description. A scene can have up to 4 characters, and up to 10 sheets for places and things. For real pictures, sheets must be PNG, JPEG or WebP. A later session only has to describe who is new. Changing a scene, a description or `style` marks the pictures made from the old words as outdated, and `style` counts for every scene in the story; a new version of the app does not. Put your own files in `books/`, which git ignores.
 
 ## Checks
 

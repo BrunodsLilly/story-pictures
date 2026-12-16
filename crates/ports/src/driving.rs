@@ -59,7 +59,8 @@ pub enum Selection {
 pub struct DrawPlan {
     pub scenes: Vec<u32>,
     pub cost: Cost,
-    /// Scenes whose words changed after their chosen picture was drawn.
+    /// Scenes whose words changed after their chosen picture was drawn: the
+    /// moment, its subjects or the style, not the app's own wording.
     pub outdated: Vec<u32>,
 }
 

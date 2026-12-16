@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use domain::{Cost, Image, Scene, Session, Slug, Story, Subject, SubjectKind};
+use domain::{
+    Cost, Image, NewAttempt, PictureName, Scene, Session, Slug, Story, Subject, SubjectKind,
+};
 use fakes::{MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter};
 use ports::driving::{
     AppError, Draft, DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets,
@@ -152,6 +154,37 @@ fn changed_words_are_reported_and_not_redrawn_by_themselves() {
     assert_eq!(app.make(&tale, 1).unwrap().outdated, [2]);
     app.draw(&tale, 1, 2).unwrap();
     assert!(app.make(&tale, 1).unwrap().outdated.is_empty());
+}
+
+#[test]
+fn a_picture_made_with_our_earlier_wording_is_outdated_only_once_the_scene_changes() {
+    let (app, _) = app(PretendPainter::default());
+    let tale = ready(&app);
+    let saved = NewAttempt {
+        scene: 1,
+        file: PictureName::parse("tale/old.png").unwrap(),
+        model: "by hand".into(),
+        prompt: "Draw one picture: wakes\n\
+            \nUse the attached reference sheets exactly. Keep every face, body shape, \
+            piece of clothing and color the same as in its sheet.\n\
+            - Attached picture 1 is Fox: a red fox\n\
+            \nShow each character only once. Add no text or lettering.\n\
+            Make it friendly and not scary for a small child.\n\
+            Style: ink\n"
+            .into(),
+        cost: Cost::ZERO,
+    };
+    app.library.add_attempt(&tale, 1, saved).unwrap();
+    let outdated = || {
+        let plan = app.prompts(&tale, 1, Selection::Missing).unwrap();
+        plan.outdated
+    };
+    assert!(outdated().is_empty());
+
+    let mut changed = draft();
+    changed.session.scenes[0].moment = "yawns".into();
+    app.import(changed).unwrap();
+    assert_eq!(outdated(), [1]);
 }
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n by hand";

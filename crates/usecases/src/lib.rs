@@ -62,15 +62,20 @@ impl Loaded {
         Ok((cast, prompt))
     }
 
-    /// Scenes whose chosen picture was drawn from different words.
+    /// Scenes whose chosen picture was drawn from different words of the user's.
+    /// A change to our own wording does not count.
     fn outdated(&self) -> Vec<u32> {
         let numbers = self.session.scenes.iter().map(|s| s.number);
         numbers
-            .filter(|&n| {
-                self.chosen(n)
-                    .is_some_and(|a| self.ready(n).map_or(true, |(_, p)| p != a.prompt))
-            })
+            .filter(|&n| self.chosen(n).is_some_and(|a| !self.is_current(a)))
             .collect()
+    }
+
+    fn is_current(&self, attempt: &Attempt) -> bool {
+        self.session.scene(attempt.scene).is_some_and(|scene| {
+            domain::cast(&self.story, scene, &self.sheets)
+                .is_ok_and(|cast| prompts::same_words(&attempt.prompt, &self.story, scene, &cast))
+        })
     }
 }
 

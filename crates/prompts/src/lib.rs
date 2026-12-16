@@ -1,15 +1,54 @@
 //! Builds prompts from the story's fixed descriptions, word for word.
 
-use domain::{CastMember, Scene, Story};
+use domain::{CastMember, Scene, Story, SubjectKind};
+
+/// The sentences around the user's own words.
+struct Wording {
+    /// Before the cast, when anyone or anything in it has a sheet.
+    sheets: &'static str,
+    /// After the cast, when it has a character.
+    characters: &'static str,
+    always: &'static str,
+}
+
+const CURRENT: Wording = Wording {
+    sheets: "\nUse each attached reference sheet only for what its subject looks like. \
+             Keep every face, body shape, piece of clothing and color the same as in its sheet.\n",
+    characters: "\nTake poses and expressions from the scene, never from the stiff sheets. \
+                 Show each character taking part in the moment, with a new, natural pose and \
+                 clear feelings that fit it, whether lively or calm. The scene's own words come \
+                 first. Show each character only once.\n",
+    always: "\nAdd no text or lettering. Make it friendly and not scary for a small child.\n",
+};
+
+/// Wordings that saved pictures were made with. To change `CURRENT`, first copy
+/// it here, and never edit one that is here: its pictures would be reported as
+/// outdated.
+const EARLIER: &[Wording] = &[Wording {
+    sheets: "\nUse the attached reference sheets exactly. Keep every face, body shape, \
+             piece of clothing and color the same as in its sheet.\n",
+    characters: "",
+    always: "\nShow each character only once. Add no text or lettering.\n\
+             Make it friendly and not scary for a small child.\n",
+}];
 
 /// The order of `cast` is the order in which sheets must be attached.
 pub fn scene_prompt(story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> String {
+    worded(&CURRENT, story, scene, cast)
+}
+
+/// Whether a saved prompt says the same about the scene, its cast and the style
+/// as a new one would, in the current wording or an earlier one.
+pub fn same_words(saved: &str, story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> bool {
+    std::iter::once(&CURRENT)
+        .chain(EARLIER)
+        .any(|wording| worded(wording, story, scene, cast) == saved)
+}
+
+fn worded(wording: &Wording, story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> String {
     let mut out = format!("Draw one picture: {}\n", scene.moment.trim());
     if cast.iter().any(|m| m.sheet.is_some()) {
-        out.push_str(
-            "\nUse the attached reference sheets exactly. Keep every face, body shape, \
-             piece of clothing and color the same as in its sheet.\n",
-        );
+        out.push_str(wording.sheets);
     }
     let mut attached = 0;
     for member in cast {
@@ -25,10 +64,13 @@ pub fn scene_prompt(story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> St
             out.push_str(&format!("- {}: {description}\n", subject.name));
         }
     }
-    out.push_str(
-        "\nShow each character only once. Add no text or lettering.\n\
-         Make it friendly and not scary for a small child.\n",
-    );
+    if cast
+        .iter()
+        .any(|m| m.subject.kind == SubjectKind::Character)
+    {
+        out.push_str(wording.characters);
+    }
+    out.push_str(wording.always);
     out.push_str(&format!("Style: {}\n", story.style.trim()));
     out
 }
@@ -36,16 +78,19 @@ pub fn scene_prompt(story: &Story, scene: &Scene, cast: &[CastMember<'_>]) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::{PictureName, Sheet, Slug, Subject, SubjectKind};
+    use domain::{PictureName, Sheet, Slug, Subject};
 
-    #[test]
-    fn descriptions_are_verbatim_and_sheets_are_numbered_in_order() {
-        let subject = |slug: &str, name: &str, description: &str| Subject {
+    fn subject(slug: &str, name: &str, kind: SubjectKind, description: &str) -> Subject {
+        Subject {
             slug: Slug::parse(slug).unwrap(),
             name: name.into(),
-            kind: SubjectKind::Character,
+            kind,
             description: description.into(),
-        };
+        }
+    }
+
+    /// Fox and Owl have sheets, and the wood between them has none.
+    fn check(test: impl Fn(&Story, &Scene, &[CastMember<'_>])) {
         let story = Story {
             slug: Slug::parse("fox").unwrap(),
             title: "Fox".into(),
@@ -59,18 +104,17 @@ mod tests {
             page: None,
             subjects: vec![],
         };
-        let (fox, wood, owl) = (
-            subject("fox", "Fox", "a red fox, one white ear"),
-            subject("wood", "The wood", "tall birches"),
-            subject("owl", "Owl", "a round grey owl"),
-        );
+        let character = SubjectKind::Character;
+        let fox = subject("fox", "Fox", character, "a red fox, one white ear");
+        let wood = subject("wood", "The wood", SubjectKind::Place, "tall birches");
+        let owl = subject("owl", "Owl", character, "a round grey owl");
         let sheet = Sheet {
             subject: fox.slug.clone(),
             file: PictureName::parse("f.png").unwrap(),
             approved: true,
         };
         let with = |subject, sheet| CastMember { subject, sheet };
-        let prompt = scene_prompt(
+        test(
             &story,
             &scene,
             &[
@@ -79,9 +123,74 @@ mod tests {
                 with(&owl, Some(&sheet)),
             ],
         );
-        assert!(prompt.contains("Attached picture 1 is Fox: a red fox, one white ear\n"));
-        assert!(prompt.contains("- The wood: tall birches\n"));
-        assert!(prompt.contains("Attached picture 2 is Owl: a round grey owl\n"));
-        assert!(prompt.ends_with("Style: soft watercolor\n"));
+    }
+
+    #[test]
+    fn descriptions_are_verbatim_and_sheets_are_numbered_in_order() {
+        check(|story, scene, cast| {
+            let prompt = scene_prompt(story, scene, cast);
+            assert!(prompt.starts_with("Draw one picture: the fox waves at the owl\n"));
+            assert!(prompt.contains("Attached picture 1 is Fox: a red fox, one white ear\n"));
+            assert!(prompt.contains("- The wood: tall birches\n"));
+            assert!(prompt.contains("Attached picture 2 is Owl: a round grey owl\n"));
+            assert!(prompt.ends_with("Style: soft watercolor\n"));
+        });
+    }
+
+    #[test]
+    fn sheets_fix_looks_and_the_scene_gives_the_pose() {
+        check(|story, scene, cast| {
+            let prompt = scene_prompt(story, scene, cast);
+            assert!(prompt.contains(CURRENT.sheets));
+            assert!(prompt.contains(CURRENT.characters));
+        });
+    }
+
+    #[test]
+    fn a_scene_with_only_a_place_says_nothing_about_sheets_or_characters() {
+        check(|story, scene, cast| {
+            assert_eq!(
+                scene_prompt(story, scene, &cast[1..2]),
+                "Draw one picture: the fox waves at the owl\n\
+                 - The wood: tall birches\n\
+                 \nAdd no text or lettering. Make it friendly and not scary for a small child.\n\
+                 Style: soft watercolor\n"
+            );
+        });
+    }
+
+    /// Written out in full, so that an edit to an earlier wording fails here.
+    const FIRST: &str = "Draw one picture: the fox waves at the owl\n\
+        \nUse the attached reference sheets exactly. Keep every face, body shape, \
+        piece of clothing and color the same as in its sheet.\n\
+        - Attached picture 1 is Fox: a red fox, one white ear\n\
+        - The wood: tall birches\n\
+        - Attached picture 2 is Owl: a round grey owl\n\
+        \nShow each character only once. Add no text or lettering.\n\
+        Make it friendly and not scary for a small child.\n\
+        Style: soft watercolor\n";
+
+    #[test]
+    fn only_the_users_words_make_a_saved_prompt_differ() {
+        check(|story, scene, cast| {
+            for saved in [FIRST, &scene_prompt(story, scene, cast)] {
+                assert!(same_words(saved, story, scene, cast));
+
+                let mut restyled = story.clone();
+                restyled.style = "ink".into();
+                assert!(!same_words(saved, &restyled, scene, cast));
+
+                let mut moved = scene.clone();
+                moved.moment = "the fox sleeps".into();
+                assert!(!same_words(saved, story, &moved, cast));
+
+                let mut redescribed = cast[0].subject.clone();
+                redescribed.description = "a blue fox".into();
+                let mut recast = cast.to_vec();
+                recast[0].subject = &redescribed;
+                assert!(!same_words(saved, story, scene, &recast));
+                assert!(!same_words(saved, story, scene, &cast[..2]));
+            }
+        });
     }
 }
