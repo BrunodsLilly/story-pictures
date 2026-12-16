@@ -361,3 +361,64 @@ fn a_file_that_is_no_text_is_refused_before_anything_is_asked() {
     let told = desk.story(&[&make[..], &["--story", "hi"]].concat(), "");
     assert!(told.unwrap().contains("1 pictures for 1 words"));
 }
+
+#[test]
+fn a_plain_yes_or_no_to_a_finished_book_sends_nothing() {
+    let desk = Desk::new(thinking_and_drawing());
+    let file = desk.dir.path().join("fen.txt");
+    fs::write(
+        &file,
+        "Fen woke up. Then she yawned. They went to the river.",
+    )
+    .unwrap();
+    let out = desk.dir.path().join("fen.html");
+    let (file, out) = (file.to_str().unwrap(), out.to_str().unwrap());
+    let make = ["make", file, "--thinker", "gemini", "--out", out];
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+    // A yes counts in any case at the other stops too.
+    let told = desk.gemini(&make, "y\nYes.\nYES\ny\nno\n").unwrap();
+    assert!(told.ends_with("(Return alone finishes): "), "{told}");
+    // Three answers, a sheet and two pictures.
+    let sent = desk.google.received().len();
+    assert_eq!(sent, 6);
+
+    for typed in [
+        "n", "N", "no", "No.", "nothing", "Nothing.", "y\nno", "Yes.\n",
+    ] {
+        // With a limit ready to be accepted, should it ask for one.
+        let told = desk.gemini(&make, &format!("{typed}\ny\ny\n")).unwrap();
+        assert!(!told.contains("Thinking"), "{typed}: {told}");
+        let asked = told.contains("What should change?");
+        assert_eq!(asked, typed.to_lowercase().starts_with('y'), "{typed}");
+        assert_eq!(desk.google.received().len(), sent, "{typed}");
+    }
+
+    // Anything else is a wish, and is sent as it was typed.
+    let told = desk.gemini(&make, "yes\nNo hat.\ny\n").unwrap();
+    assert!(told.contains("Fen is old now."), "{told}");
+    let body = desk.google.received()[sent].body.to_string();
+    assert!(body.contains("The parent says:\\nNo hat."), "{body}");
+}
+
+#[test]
+fn yes_and_no_answer_a_question_of_the_models() {
+    let ask = |id| calls(&[(id, "ask_person", serde_json::json!({"question": "A girl?"}))]);
+    let mut replies = [ask("a"), ask("b"), ask("c")].into_iter();
+    let google = StandIn::answering(move |_| Answer::Reply(200, replies.next().unwrap()));
+    let desk = Desk::new(google);
+    let file = desk.dir.path().join("fen.txt");
+    fs::write(&file, "Fen woke up.").unwrap();
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+    let make = ["make", file.to_str().unwrap(), "--thinker", "gemini"];
+    desk.gemini(&make, "y\nNo.\nyes\n\n").unwrap();
+    let received = desk.google.received();
+    assert_eq!(received.len(), 3);
+    for (request, answer) in received[1..].iter().zip(["No.", "yes"]) {
+        let said = request.body["input"].as_array().unwrap().last().unwrap();
+        let said = said["content"][0]["text"].as_str().unwrap();
+        assert!(
+            said.ends_with(&format!("The parent says:\n{answer}")),
+            "{said}"
+        );
+    }
+}

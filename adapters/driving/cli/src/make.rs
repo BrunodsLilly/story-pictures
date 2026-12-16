@@ -101,11 +101,27 @@ struct Talk<'a, 'b> {
 }
 
 /// What a person typed at a stop.
+#[derive(Debug, PartialEq, Eq)]
 enum Answer {
     Yes,
+    No,
     /// Nothing at all, or the input has ended.
     Stop,
     Words(String),
+}
+
+impl Answer {
+    /// A plain yes or no must not reach the model, where it would cost money and
+    /// might change the book. So its case and a final full stop do not matter.
+    fn read(typed: String) -> Self {
+        let word = typed.strip_suffix('.').unwrap_or(&typed).to_lowercase();
+        match word.as_str() {
+            "" if typed.is_empty() => Self::Stop,
+            "y" | "yes" => Self::Yes,
+            "n" | "no" | "nothing" => Self::No,
+            _ => Self::Words(typed),
+        }
+    }
 }
 
 pub fn make(
@@ -206,7 +222,7 @@ pub fn make(
                         book.thinking.spent
                     ))?;
                 }
-                if !talk.ask_for_words("Anything to change? (Return alone finishes):")? {
+                if !talk.ask_for_change()? {
                     return Ok(());
                 }
                 true
@@ -237,16 +253,22 @@ impl Talk<'_, '_> {
 
     fn ask(&mut self, question: &str) -> io::Result<Answer> {
         loop {
-            let answer = read_answer(self.around, question)?;
-            return Ok(match answer.as_str() {
-                "" => Answer::Stop,
-                "y" | "Y" | "yes" => Answer::Yes,
-                "n" | "N" | "no" => {
-                    self.line("Then say what to change, or press Return to stop.")?;
-                    continue;
-                }
-                _ => Answer::Words(answer),
-            });
+            match Answer::read(read_answer(self.around, question)?) {
+                Answer::No => self.line("Then say what to change, or press Return to stop.")?,
+                answer => return Ok(answer),
+            };
+        }
+    }
+
+    /// Once the book is finished. Returns whether there is something to change.
+    fn ask_for_change(&mut self) -> Result<bool, Box<dyn Error>> {
+        let mut question = "Anything to change? (Return alone finishes):";
+        loop {
+            match Answer::read(read_answer(self.around, question)?) {
+                Answer::Yes => question = "What should change? (Return alone finishes):",
+                Answer::No | Answer::Stop => return Ok(false),
+                words => return Ok(self.pass_on(words)?),
+            }
         }
     }
 
@@ -254,11 +276,12 @@ impl Talk<'_, '_> {
     fn pass_on(&mut self, answer: Answer) -> Result<bool, AppError> {
         match answer {
             Answer::Words(words) => self.app.agent.say(&self.run, &words).map(|()| true),
-            Answer::Yes | Answer::Stop => Ok(false),
+            Answer::Yes | Answer::No | Answer::Stop => Ok(false),
         }
     }
 
-    /// Every answer but none goes to the agent, also `y`.
+    /// For a question of the model's: every answer but none goes to it, also `yes`
+    /// and `no`.
     fn ask_for_words(&mut self, question: &str) -> Result<bool, Box<dyn Error>> {
         let words = read_answer(self.around, question)?;
         if words.is_empty() {
@@ -369,7 +392,7 @@ impl Talk<'_, '_> {
                 let limit = loop {
                     match self.ask(&question)? {
                         Answer::Yes => break *suggested,
-                        Answer::Stop => return Ok(false),
+                        Answer::No | Answer::Stop => return Ok(false),
                         Answer::Words(words) => match dollars(&words) {
                             Some(amount) => break amount,
                             None => self.line("Type an amount in dollars, such as 1.50.")?,
@@ -392,7 +415,7 @@ impl Talk<'_, '_> {
                 loop {
                     match self.ask("Use your plan for this run? [y, or Return to stop]")? {
                         Answer::Yes => break,
-                        Answer::Stop => return Ok(false),
+                        Answer::No | Answer::Stop => return Ok(false),
                         Answer::Words(_) => self.line("Type y, or press Return to stop.")?,
                     };
                 }
