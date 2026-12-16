@@ -1,6 +1,6 @@
 use domain::{
     Attempt, Cost, DomainError, Image, PictureName, RemovedScene, Scene, SceneId, SceneName,
-    SceneRef, Slug, Story, WrittenScene,
+    SceneRef, Sheet, Slug, Story, WrittenScene,
 };
 
 use crate::driven::PortError;
@@ -19,6 +19,11 @@ pub enum AppError {
     NoPainter,
     #[error("the sheet for {subject} cannot be opened. Nothing was sent ({cause})")]
     UnusableSheet { subject: Slug, cause: PortError },
+    #[error(
+        "the sheet for {0} is not the one that was looked at any more. Look at the new one \
+         before approving it. Nothing was approved"
+    )]
+    SheetReplaced(Slug),
     #[error("not a PNG, JPEG or WebP picture")]
     NotAPicture,
 }
@@ -80,6 +85,11 @@ pub struct SessionState {
 
 pub trait ShowScenes: Send + Sync {
     fn scenes(&self, story: &Slug, session: u32) -> AppResult<SessionState>;
+}
+
+pub trait ShowSheets: Send + Sync {
+    /// The subject's sheet as it is now, for the user to look at.
+    fn sheet(&self, story: &Slug, subject: &Slug) -> AppResult<Sheet>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

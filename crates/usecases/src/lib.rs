@@ -6,6 +6,7 @@ mod draw;
 mod import;
 mod key;
 mod scenes;
+mod sheets;
 #[cfg(test)]
 mod tests;
 

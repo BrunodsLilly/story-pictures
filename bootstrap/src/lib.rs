@@ -10,7 +10,7 @@ use html::HtmlRenderer;
 use person::{ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
-    driving::{DrawByHand, DrawScenes, ImportStory, MakeBooklet, ShowScenes},
+    driving::{DrawByHand, DrawScenes, ImportStory, MakeBooklet, ShowScenes, ShowSheets},
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
@@ -39,6 +39,7 @@ pub struct Config {
 pub struct App {
     pub import: Arc<dyn ImportStory>,
     pub scenes: Arc<dyn ShowScenes>,
+    pub sheets: Arc<dyn ShowSheets>,
     pub draw: Arc<dyn DrawScenes>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
@@ -89,6 +90,7 @@ pub fn start(config: Config) -> PortResult<App> {
     Ok(App {
         import: app.clone(),
         scenes: app.clone(),
+        sheets: app.clone(),
         draw: app.clone(),
         by_hand: app.clone(),
         booklet: app.clone(),

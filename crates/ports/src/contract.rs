@@ -76,9 +76,21 @@ pub fn library(library: &dyn Library) {
         approved: false,
     };
     library.save_sheet(&fox, &sheet).unwrap();
+    let approve = |subject, file| {
+        let file = PictureName::parse(file).unwrap();
+        library.approve_sheet(&fox, &slug(subject), &file).unwrap()
+    };
+    assert!(!approve("fox", "fox/b.png"));
+    assert!(!approve("owl", "fox/a.png"));
+    assert_eq!(library.sheets(&fox).unwrap(), [sheet.clone()]);
+    assert!(approve("fox", "fox/a.png"));
     sheet.approved = true;
+    assert_eq!(library.sheets(&fox).unwrap(), [sheet.clone()]);
+    sheet.file = PictureName::parse("fox/b.png").unwrap();
+    sheet.approved = false;
     library.save_sheet(&fox, &sheet).unwrap();
-    assert_eq!(library.sheets(&fox).unwrap(), vec![sheet]);
+    assert!(!approve("fox", "fox/a.png"));
+    assert_eq!(library.sheets(&fox).unwrap(), [sheet]);
 
     let attempt = |scene| NewAttempt {
         scene: id(scene),

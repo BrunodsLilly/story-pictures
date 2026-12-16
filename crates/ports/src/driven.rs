@@ -76,6 +76,9 @@ pub trait Library: Send + Sync {
     /// Sets the subject's current sheet.
     fn save_sheet(&self, story: &Slug, sheet: &Sheet) -> PortResult<()>;
     fn sheets(&self, story: &Slug) -> PortResult<Vec<Sheet>>;
+    /// Approves the subject's sheet if it is still this file, in one step.
+    /// Returns false, changing nothing, if it is not.
+    fn approve_sheet(&self, story: &Slug, subject: &Slug, file: &PictureName) -> PortResult<bool>;
     /// Numbers the attempt within its scene and makes it the chosen one.
     fn add_attempt(&self, story: &Slug, session: u32, attempt: NewAttempt) -> PortResult<Attempt>;
     /// In order of scene id, then attempt.

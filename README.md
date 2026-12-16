@@ -116,7 +116,7 @@ In a library from before scenes had ids, the scene that was number 4 is called `
 | `story key set` | Stores the Gemini API key in the Keychain. |
 | `story import <file>` | Loads a story and one session. Run it again after editing the file. |
 | `story scenes <story> <session>` | Shows each scene's number, id and picture. |
-| `story approve <story> <subject>...` | Approves reference sheets. Nothing is drawn from an unapproved one. |
+| `story approve <story> <subject>...` | Approves reference sheets and shows which file each one is. Nothing is drawn from an unapproved one. |
 | `story prompts <story> <session>` | Shows the prompt and sheets for each scene with no picture yet. `--scene 2` shows one. |
 | `story use <story> <session> <scene> <file>` | Uses a picture made in another app. |
 | `story draw <story> <session> --painter <painter>` | Draws the scenes with no picture yet. `--scene 2` draws one again. |

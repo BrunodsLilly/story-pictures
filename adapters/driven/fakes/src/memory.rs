@@ -79,6 +79,15 @@ impl Library for MemoryLibrary {
         Ok(self.shelf().sheets.get(story).cloned().unwrap_or_default())
     }
 
+    fn approve_sheet(&self, story: &Slug, subject: &Slug, file: &PictureName) -> PortResult<bool> {
+        let mut shelf = self.shelf();
+        let sheets = shelf.sheets.entry(story.clone()).or_default();
+        let found = sheets
+            .iter_mut()
+            .find(|s| s.subject == *subject && s.file == *file);
+        Ok(found.map(|s| s.approved = true).is_some())
+    }
+
     fn add_attempt(&self, story: &Slug, session: u32, new: NewAttempt) -> PortResult<Attempt> {
         let mut shelf = self.shelf();
         let attempts = shelf.attempts.entry((story.clone(), session)).or_default();

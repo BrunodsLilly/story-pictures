@@ -10,7 +10,7 @@ use fakes::{
 use person::{ApproveSheets, KeepKey};
 use ports::driving::{
     AppError, BookletOrder, Draft, DrawByHand, DrawScenes, Edition, ImportStory, MakeBooklet,
-    Selection, ShowScenes,
+    Selection, ShowScenes, ShowSheets,
 };
 
 use crate::UseCases;
@@ -80,9 +80,16 @@ fn draft() -> Draft {
     }
 }
 
+/// Looks at the fox's sheet and approves it.
+fn approve(app: &UseCases) {
+    let (tale, fox) = (slug("tale"), slug("fox"));
+    let seen = app.sheet(&tale, &fox).unwrap().file;
+    app.approve(&tale, &fox, &seen).unwrap();
+}
+
 fn ready(app: &UseCases) -> Slug {
     assert_eq!(app.import(draft()).unwrap().unapproved, [slug("fox")]);
-    app.approve(&slug("tale"), &slug("fox")).unwrap();
+    approve(app);
     slug("tale")
 }
 
@@ -315,6 +322,32 @@ fn a_new_sheet_needs_approval_again_but_the_same_one_does_not() {
 }
 
 #[test]
+fn a_sheet_replaced_after_it_was_looked_at_is_not_approved() {
+    let (app, painter) = app(PretendPainter::default());
+    let (tale, fox) = (slug("tale"), slug("fox"));
+    app.import(draft()).unwrap();
+    let seen = app.sheet(&tale, &fox).unwrap().file;
+    let mut changed = draft();
+    changed.sheets[0].1 = image("another fox");
+    app.import(changed).unwrap();
+    assert_eq!(
+        app.approve(&tale, &fox, &seen).unwrap_err(),
+        AppError::SheetReplaced(fox.clone())
+    );
+    let now = app.sheet(&tale, &fox).unwrap();
+    assert!(!now.approved && now.file != seen);
+    assert!(app.plan(&tale, 1, Selection::Missing).is_err());
+    assert!(painter.requests().is_empty());
+
+    app.approve(&tale, &fox, &now.file).unwrap();
+    assert!(app.sheet(&tale, &fox).unwrap().approved);
+    assert!(matches!(
+        app.approve(&tale, &slug("owl"), &seen),
+        Err(AppError::NotFound(_))
+    ));
+}
+
+#[test]
 fn a_key_is_kept_and_a_bad_one_changes_nothing() {
     let (app, _) = app(PretendPainter::default());
     app.keep("first").unwrap();
@@ -503,7 +536,7 @@ fn big_sheets_are_sent_smaller_and_stay_approved_and_whole() {
     let mut heavy = draft();
     heavy.sheets[0].1 = png(6_000_000);
     app.import(heavy.clone()).unwrap();
-    app.approve(&tale, &slug("fox")).unwrap();
+    approve(&app);
     app.draw(&tale, 1, &at(1)).unwrap();
     let sent = &painter.requests()[0].sheets[0];
     assert_eq!(sent.bytes.len(), painter.sheet_limit().bytes);
@@ -520,7 +553,7 @@ fn a_sheet_that_cannot_be_opened_is_never_sent() {
     let mut bad = draft();
     bad.sheets[0].1 = image("broken");
     app.import(bad).unwrap();
-    app.approve(&slug("tale"), &slug("fox")).unwrap();
+    approve(&app);
     let error = app.draw(&slug("tale"), 1, &at(1)).unwrap_err().to_string();
     assert!(error.contains("sheet for fox"), "{error}");
     assert!(error.contains("Nothing was sent"), "{error}");

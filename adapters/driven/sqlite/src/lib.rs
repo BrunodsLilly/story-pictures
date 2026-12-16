@@ -326,6 +326,17 @@ impl Library for SqliteLibrary {
         load(&self.db()).map_err(failed)
     }
 
+    fn approve_sheet(&self, story: &Slug, subject: &Slug, file: &PictureName) -> PortResult<bool> {
+        let found = self
+            .db()
+            .execute(
+                "UPDATE sheet SET approved = 1 WHERE story = ?1 AND subject = ?2 AND file = ?3",
+                params![story.as_str(), subject.as_str(), file.as_str()],
+            )
+            .map_err(failed)?;
+        Ok(found == 1)
+    }
+
     fn add_attempt(&self, story: &Slug, session: u32, new: NewAttempt) -> PortResult<Attempt> {
         let add = |db: &mut Connection| {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;

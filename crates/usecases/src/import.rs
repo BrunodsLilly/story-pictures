@@ -1,7 +1,6 @@
 use std::collections::HashSet;
 
-use domain::{Scene, Session, Sheet, Slug};
-use person::ApproveSheets;
+use domain::{Scene, Session, Sheet};
 use ports::driving::{AppError, AppResult, Draft, ImportStory, Imported};
 
 use crate::UseCases;
@@ -61,18 +60,5 @@ impl ImportStory for UseCases {
             removed: matched.removed,
             unapproved: unapproved.map(|s| s.subject).collect(),
         })
-    }
-}
-
-impl ApproveSheets for UseCases {
-    fn approve(&self, story: &Slug, subject: &Slug) -> AppResult<()> {
-        let mut sheet = self
-            .library
-            .sheets(story)?
-            .into_iter()
-            .find(|s| &s.subject == subject)
-            .ok_or_else(|| AppError::NotFound(format!("sheet for {subject} in {story}")))?;
-        sheet.approved = true;
-        Ok(self.library.save_sheet(story, &sheet)?)
     }
 }

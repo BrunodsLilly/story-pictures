@@ -204,8 +204,11 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         Command::Approve { story, subjects } => {
             let story = Slug::parse(&story)?;
             for subject in subjects {
-                app.person.sheets.approve(&story, &Slug::parse(&subject)?)?;
-                writeln!(around.out, "Approved {subject}.")?;
+                let subject = Slug::parse(&subject)?;
+                let seen = app.sheets.sheet(&story, &subject)?.file;
+                app.person.sheets.approve(&story, &subject, &seen)?;
+                let path = app.pictures.join(seen.as_str());
+                writeln!(around.out, "Approved {subject}: {}", path.display())?;
             }
         }
         Command::Draw {
