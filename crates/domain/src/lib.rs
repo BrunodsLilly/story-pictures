@@ -15,7 +15,7 @@ pub use manuscript::{MOST_WORDS, Manuscript, PlannedScene, Span, count_words, fa
 pub use matching::{Matched, match_scenes};
 pub use scene::{RemovedScene, Scene, SceneId, SceneName, SceneRef, WrittenScene};
 pub use story::{Attempt, NewAttempt, Session, Sheet, Story, Subject, SubjectKind};
-pub use values::{ApiKey, Cost, PictureName, Provider, Slug, one_line};
+pub use values::{ApiKey, Cost, PictureName, Provider, Slug, one_line, plain_text};
 pub use words::{Block, Line, Run, words};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

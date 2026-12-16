@@ -45,7 +45,10 @@ fn up_to(micros: u64) -> ThinkingLimit {
 }
 
 fn ask(app: &UseCases, run: &RunId) -> ThinkingAsk {
-    match app.think(run, &question()).unwrap_err() {
+    let error = app.think(run, &question()).unwrap_err();
+    // Asking first gives the same answer.
+    assert_eq!(app.check(run, &question()).unwrap_err(), error);
+    match error {
         AppError::ThinkingNotAllowed(ask) => ask,
         other => panic!("{other}"),
     }

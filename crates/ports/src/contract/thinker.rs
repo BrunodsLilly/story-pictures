@@ -139,6 +139,7 @@ fn answers_and_uses_tools(start: &dyn Fn(Vec<Reply>) -> Box<dyn Thinker>) {
     assert!(thought.turn.calls.is_empty());
     request.turns.push(Turn::Model(thought.turn));
     request.turns.push(Turn::Person("Are you sure?".into()));
+    request.turns.push(Turn::Person("Look again.".into()));
     let thought = thinker.think(&request).unwrap();
     assert_eq!(thought.turn.text, "Still two.");
 }

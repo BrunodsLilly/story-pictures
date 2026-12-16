@@ -95,6 +95,8 @@ pub struct ModelTurn {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Turn {
+    /// May follow any turn, also another of these. An adapter joins them if its
+    /// provider wants turns to alternate.
     Person(String),
     Model(ModelTurn),
     /// One for each call of the model turn just before, in one go.

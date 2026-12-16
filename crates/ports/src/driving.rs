@@ -381,5 +381,105 @@ pub trait Think: Send + Sync {
     /// Asks once, for one turn. Sends nothing if the answer could cost more than
     /// what is left, or is not of the kind that was allowed.
     fn think(&self, run: &RunId, request: &ThinkRequest) -> AppResult<Thought>;
+    /// Fails just as `think` would if the request is not allowed. Sends nothing.
+    fn check(&self, run: &RunId, request: &ThinkRequest) -> AppResult<()>;
     fn used(&self, run: &RunId) -> AppResult<ThinkingUsed>;
+}
+
+/// What a book's plan is to a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookPlan {
+    pub title: String,
+    pub style: String,
+    /// Those who are in this book, with their fixed descriptions.
+    pub subjects: Vec<Subject>,
+    /// Each becomes one picture.
+    pub scenes: Vec<PlacedScene>,
+}
+
+/// What one price pays for, each once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drawings {
+    Sheets(Vec<Subject>),
+    Pictures(Vec<SceneName>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Price {
+    pub quote: QuoteId,
+    /// For all of them together.
+    pub cost: Cost,
+    pub drawings: Drawings,
+    /// How many pictures the whole book has.
+    pub pictures: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedBook {
+    pub print: FinishedBooklet,
+    pub screen: FinishedBooklet,
+    pub thinking: ThinkingUsed,
+}
+
+/// Where a run of the agent is now. All of it comes from the app's own records,
+/// except what `Said` and `Question` hold: those are the model's words, which a
+/// screen must show as such and never as a price or a fact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    // These go by. Ask for the next step right away.
+    /// The next step asks the language model, which can take a minute or more.
+    Thinking,
+    /// The plan is new or changed, or was saved before this run.
+    Planned(BookPlan),
+    Said(String),
+    SheetDrawn {
+        name: String,
+        new: NewSheet,
+        done: usize,
+        total: usize,
+    },
+    PictureDrawn {
+        new: NewPicture,
+        done: usize,
+        total: usize,
+    },
+    // These wait for the person. The same one comes back until they act.
+    /// They allow more through `person::AllowThinking`.
+    AllowThinking(ThinkingAsk),
+    /// They answer through [`MakeBook::say`].
+    Question(String),
+    /// They say yes through `person::AcceptCost`. A free one needs that too, but
+    /// a screen may give it without asking.
+    Price(Price),
+    /// They approve this very picture through `person::ApproveSheets`.
+    LookAtSheet {
+        subject: Subject,
+        file: PictureName,
+    },
+    /// Something failed, or was stopped. [`MakeBook::again`] tries again.
+    Trouble(String),
+    /// They can still ask for changes.
+    Finished(FinishedBook),
+}
+
+/// The agent: it plans a book from a text with a language model, gets it drawn and
+/// makes the booklet. At any step that waits, the person can also ask for a change
+/// in their own words, through `say`.
+///
+/// It can neither accept, allow nor approve anything. It finds out that the person
+/// did when the next step works. What is made is in the library at once, so a new
+/// run of the same text goes on from there.
+pub trait MakeBook: Send + Sync {
+    /// Fails if there is no painter or language model, or they are not ready.
+    /// Sends nothing.
+    fn start(&self, text: BookText) -> AppResult<RunId>;
+    /// Does the next piece of work, or says what it waits for: at most one
+    /// question to the language model or one picture. Fails only if there is no
+    /// such run.
+    fn next(&self, run: &RunId) -> AppResult<Step>;
+    /// Gives the agent the person's words. It lets go of a price that was shown or
+    /// accepted, because the change may touch it, and shows a new one.
+    fn say(&self, run: &RunId, words: &str) -> AppResult<()>;
+    /// Goes on after `Trouble`.
+    fn again(&self, run: &RunId) -> AppResult<()>;
 }

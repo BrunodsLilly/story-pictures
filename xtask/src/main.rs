@@ -10,7 +10,7 @@ use std::{
 
 use cargo_metadata::{DependencyKind, MetadataCommand, Package};
 
-const CRATES: &[&str] = &["domain", "person", "prompts", "ports", "usecases"];
+const CRATES: &[&str] = &["agent", "domain", "person", "prompts", "ports", "usecases"];
 
 /// The workspace crates each crate may use. Test-only dependencies are free.
 fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
@@ -30,14 +30,14 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         (
             "bootstrap",
             &[
-                "domain", "fakes", "files", "gemini", "html", "keychain", "person", "ports",
-                "shrink", "sqlite", "usecases",
+                "agent", "domain", "fakes", "files", "gemini", "html", "keychain", "person",
+                "ports", "shrink", "sqlite", "usecases",
             ],
         ),
         ("cli", &["bootstrap", "domain", "ports"]),
-        // Not built yet, but its limits are fixed. Whatever runs an AI agent gets
-        // its tools handed to it as `ports::driving` traits. It must never use
-        // `person`, nor `bootstrap` or `usecases`, which lead to `person`.
+        // Runs an AI agent, which gets its tools handed to it as `ports::driving`
+        // traits. It must never use `person`, nor `bootstrap` or `usecases`, which
+        // lead to `person`.
         ("agent", &["domain", "ports"]),
         ("xtask", &[]),
     ])

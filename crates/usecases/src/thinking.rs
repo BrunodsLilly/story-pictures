@@ -67,15 +67,10 @@ impl Budgets {
 }
 
 impl Budget {
-    /// Sets aside the most an answer can cost, or says what a person must allow
-    /// first. Of two calls at once, the second finds the money gone.
-    fn set_aside(&mut self, most: Charge, model: &str) -> Result<(), ThinkingAsk> {
+    fn allows(&self, most: Charge, model: &str) -> Result<(), ThinkingAsk> {
         let model = model.to_owned();
         match (most, self.limit) {
-            (Charge::Plan, Some(ThinkingLimit::OnPlan)) => {
-                self.plan_answers += 1;
-                Ok(())
-            }
+            (Charge::Plan, Some(ThinkingLimit::OnPlan)) => Ok(()),
             (Charge::Plan, _) => Err(ThinkingAsk::Plan {
                 model,
                 billed: self.spent,
@@ -85,9 +80,7 @@ impl Budget {
                     Some(ThinkingLimit::UpTo(allowed)) => Some(allowed),
                     Some(ThinkingLimit::OnPlan) | None => None,
                 };
-                let after = self.spent + most;
-                if allowed.is_some_and(|allowed| after <= allowed) {
-                    self.spent = after;
+                if allowed.is_some_and(|allowed| self.spent + most <= allowed) {
                     return Ok(());
                 }
                 Err(ThinkingAsk::Money {
@@ -98,6 +91,17 @@ impl Budget {
                 })
             }
         }
+    }
+
+    /// Sets aside the most an answer can cost, or says what a person must allow
+    /// first. Of two calls at once, the second finds the money gone.
+    fn set_aside(&mut self, most: Charge, model: &str) -> Result<(), ThinkingAsk> {
+        self.allows(most, model)?;
+        match most {
+            Charge::Money(most) => self.spent = self.spent + most,
+            Charge::Plan => self.plan_answers += 1,
+        }
+        Ok(())
     }
 
     fn release(&mut self, aside: Charge) {
@@ -154,6 +158,15 @@ impl Think for UseCases {
             // It stays counted as the most it can have cost.
             Err(ThinkError::MaybeCharged(error)) => Err(error.into()),
         }
+    }
+
+    fn check(&self, run: &RunId, request: &ThinkRequest) -> AppResult<()> {
+        let thinker = self.thinker()?;
+        let most = thinker.most(request);
+        let allowed = self
+            .budgets
+            .with(run, |b| b.allows(most, thinker.model()))?;
+        allowed.map_err(AppError::ThinkingNotAllowed)
     }
 
     fn used(&self, run: &RunId) -> AppResult<ThinkingUsed> {

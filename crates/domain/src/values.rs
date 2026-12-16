@@ -145,14 +145,30 @@ impl fmt::Display for Cost {
     }
 }
 
+/// A text of several lines, with no hidden characters either, cut off after
+/// `most`.
+pub fn plain_text(text: &str, most: usize) -> String {
+    let shown: String = text.chars().filter(|c| visible(*c) && *c != '\r').collect();
+    let shown = shown.trim();
+    match shown.char_indices().nth(most) {
+        Some((end, _)) => format!("{}…", &shown[..end]),
+        None => shown.to_owned(),
+    }
+}
+
+/// Not one of those that move the cursor, turn the writing round or show nothing.
+fn visible(c: char) -> bool {
+    let hidden = matches!(
+        c,
+        '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    );
+    c.is_whitespace() || !(c.is_control() || hidden)
+}
+
 /// A text on one line, with no hidden characters that could make a screen show
 /// something else. Fails if nothing is left, or too much.
 pub fn one_line(text: &str, what: &str, most: usize) -> Result<String, DomainError> {
-    let hidden = |c: &char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let shown: String = text
-        .chars()
-        .filter(|c| c.is_whitespace() || !(c.is_control() || hidden(c)))
-        .collect();
+    let shown: String = text.chars().filter(|c| visible(*c)).collect();
     let line = shown.split_whitespace().collect::<Vec<_>>().join(" ");
     let letters = line.chars().count();
     if letters == 0 {
@@ -212,6 +228,8 @@ mod tests {
         let text = " Yes:\r\n\u{1b}[2J$0.00\u{202e} now ";
         assert_eq!(one_line(text, "a note", 40).unwrap(), "Yes: [2J$0.00 now");
         assert!(one_line("\u{7}\n", "a note", 40).is_err());
+        assert_eq!(plain_text(" a\r\nb\u{1b}[2J\n", 40), "a\nb[2J");
+        assert_eq!(plain_text("abcde", 4), "abcd…");
         let error = one_line("abcde", "a note", 4).unwrap_err().to_string();
         assert_eq!(error, "a note has 5 letters; the most is 4");
     }
