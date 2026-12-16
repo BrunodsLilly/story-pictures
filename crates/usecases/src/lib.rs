@@ -10,6 +10,7 @@ mod scenes;
 mod sheets;
 #[cfg(test)]
 mod tests;
+mod thinking;
 
 use std::sync::Arc;
 
@@ -18,11 +19,12 @@ use domain::{
     Story,
 };
 use ports::{
-    driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore, Shrinker},
+    driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore, Shrinker, Thinker},
     driving::{AppError, AppResult, NewPicture, Selection},
 };
 
 pub use quotes::Quotes;
+pub use thinking::Budgets;
 
 pub struct UseCases {
     pub library: Arc<dyn Library>,
@@ -30,9 +32,12 @@ pub struct UseCases {
     pub shrinker: Arc<dyn Shrinker>,
     /// None when the user did not say who draws. Then nothing can be spent.
     pub painter: Option<Arc<dyn Painter>>,
+    /// None when the user did not say who thinks. Nothing but the agent needs one.
+    pub thinker: Option<Arc<dyn Thinker>>,
     pub renderer: Arc<dyn BookletRenderer>,
     pub keys: Arc<dyn KeyStore>,
     pub quotes: Quotes,
+    pub budgets: Budgets,
 }
 
 /// Everything saved about one session.

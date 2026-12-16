@@ -4,7 +4,7 @@
 //! A screen calls them when the person acts, never because an agent asked.
 
 use domain::{Cost, PictureName, Provider, Slug};
-use ports::driving::{AppResult, QuoteId};
+use ports::driving::{AppResult, QuoteId, RunId, ThinkingLimit};
 
 pub trait AcceptCost: Send + Sync {
     /// Says yes to a quote from `DrawScenes::plan`, so that each of its scenes may
@@ -12,6 +12,13 @@ pub trait AcceptCost: Send + Sync {
     /// one is refused. A free quote needs a yes too, which a screen may give
     /// without asking.
     fn accept_cost(&self, quote: &QuoteId, cost: Cost) -> AppResult<()>;
+}
+
+pub trait AllowThinking: Send + Sync {
+    /// Says how much the agent's thinking may take in this run, in all: what was
+    /// spent so far counts. It replaces the earlier limit. It never pays for a
+    /// picture: those have quotes of their own.
+    fn allow(&self, run: &RunId, limit: ThinkingLimit) -> AppResult<()>;
 }
 
 pub trait ApproveSheets: Send + Sync {

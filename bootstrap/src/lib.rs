@@ -15,7 +15,7 @@ use ports::{
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
-use usecases::{Quotes, UseCases};
+use usecases::{Budgets, Quotes, UseCases};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PainterChoice {
@@ -102,7 +102,9 @@ pub fn start(config: Config) -> PortResult<App> {
         painter,
         renderer: Arc::new(HtmlRenderer),
         keys: config.keys,
+        thinker: None,
         quotes: Quotes::default(),
+        budgets: Budgets::default(),
     });
     Ok(App {
         import: app.clone(),

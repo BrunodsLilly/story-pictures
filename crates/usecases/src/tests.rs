@@ -1,4 +1,5 @@
 mod spending;
+mod thinking;
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use ports::driving::{
     ImportStory, MakeBooklet, NewPicture, QuoteId, Selection, ShowScenes, ShowSheets,
 };
 
-use crate::{Quotes, UseCases};
+use crate::{Budgets, Quotes, UseCases};
 
 fn slug(text: &str) -> Slug {
     Slug::parse(text).unwrap()
@@ -51,7 +52,9 @@ fn app(painter: PretendPainter) -> (UseCases, Arc<PretendPainter>) {
         painter: Some(painter.clone()),
         renderer: Arc::new(PlainRenderer),
         keys: Arc::new(MemoryKeys::default()),
+        thinker: None,
         quotes: Quotes::default(),
+        budgets: Budgets::default(),
     };
     (app, painter)
 }

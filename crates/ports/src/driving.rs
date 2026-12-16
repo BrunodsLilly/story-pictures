@@ -3,7 +3,10 @@ use domain::{
     SceneRef, Sheet, Slug, Story, WrittenScene,
 };
 
-use crate::driven::PortError;
+use crate::{
+    driven::PortError,
+    thinking::{ThinkRequest, Thought},
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
@@ -38,6 +41,10 @@ pub enum AppError {
          before approving it. Nothing was approved"
     )]
     SheetReplaced(Slug),
+    #[error("no language model was chosen")]
+    NoThinker,
+    #[error("{0}. Nothing was sent")]
+    ThinkingNotAllowed(ThinkingAsk),
     #[error("not a PNG, JPEG or WebP picture")]
     NotAPicture,
 }
@@ -216,4 +223,58 @@ pub struct FinishedBooklet {
 
 pub trait MakeBooklet: Send + Sync {
     fn make(&self, story: &Slug, session: u32, order: BookletOrder) -> AppResult<FinishedBooklet>;
+}
+
+/// Names one run of the agent. Knowing it gives no right to spend.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RunId(pub String);
+
+/// What a person lets the thinking in one run take. One is never taken for the
+/// other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkingLimit {
+    /// Money, in all.
+    UpTo(Cost),
+    /// The plan that the person already pays for, which has limits of its own.
+    OnPlan,
+}
+
+/// What a person must allow before a run can think on.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ThinkingAsk {
+    #[error("the next answer could pass the limit for thinking: {spent} of {allowed} is spent")]
+    Money {
+        model: String,
+        spent: Cost,
+        /// Zero before the first yes.
+        allowed: Cost,
+        /// A limit for the whole run that leaves room for some more answers.
+        suggested: Cost,
+    },
+    #[error("nobody has allowed thinking on their plan yet")]
+    Plan {
+        model: String,
+        /// Money that was charged even so, which ends an earlier yes to the plan.
+        billed: Cost,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThinkingUsed {
+    /// An answer that never came counts as the most it can have cost.
+    pub spent: Cost,
+    /// Answers that were covered by a plan.
+    pub plan_answers: u32,
+}
+
+/// The language model, held to what a person allowed. Safe for an agent, because
+/// the limit is kept here, where it cannot reach.
+pub trait Think: Send + Sync {
+    /// Starts counting for a new run, which may not think yet. Fails if there is
+    /// no language model or it could not answer.
+    fn open(&self) -> AppResult<RunId>;
+    /// Asks once, for one turn. Sends nothing if the answer could cost more than
+    /// what is left, or is not of the kind that was allowed.
+    fn think(&self, run: &RunId, request: &ThinkRequest) -> AppResult<Thought>;
+    fn used(&self, run: &RunId) -> AppResult<ThinkingUsed>;
 }
