@@ -53,10 +53,10 @@ impl Desk {
         let desk = Self::new(google);
         let example =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/lantern-fox.toml");
-        let told = desk.gemini(&["import", example.to_str().unwrap()], "");
-        let next = "story approve lantern-fox fen odile --painter gemini\n";
+        let told = desk.story(&["import", example.to_str().unwrap()], "");
+        let next = "story approve lantern-fox fen odile\n";
         assert!(told.as_ref().unwrap().contains(next), "{told:?}");
-        desk.gemini(&["approve", "lantern-fox", "fen", "odile"], "")
+        desk.story(&["approve", "lantern-fox", "fen", "odile"], "")
             .unwrap();
         desk
     }
@@ -133,6 +133,25 @@ fn the_key_is_never_written_to_the_library() {
 #[test]
 fn pretend_pictures_stay_out_of_the_real_library() {
     let desk = Desk::prepared(StandIn::drawing(PICTURE));
-    let error = desk.story(&["draw", "lantern-fox", "1"], "").unwrap_err();
+    let draw = ["--painter", "pretend", "draw", "lantern-fox", "1"];
+    let error = desk.story(&draw, "").unwrap_err();
     assert!(error.contains("no story called lantern-fox"), "{error}");
+}
+
+#[test]
+fn drawing_needs_a_named_painter() {
+    let desk = Desk::prepared(StandIn::drawing(PICTURE));
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+    let error = desk
+        .story(&["draw", "lantern-fox", "1", "--yes"], "y\n")
+        .unwrap_err();
+    for choice in [
+        "--painter pretend",
+        "--painter gemini",
+        "story prompts lantern-fox 1",
+        "story use lantern-fox 1",
+    ] {
+        assert!(error.contains(choice), "{error}");
+    }
+    assert!(desk.google.received().is_empty());
 }

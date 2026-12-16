@@ -18,7 +18,9 @@ Not built yet: `pacing`, and the plan, check and page-photo steps; then `web`, `
 - The database stores picture names relative to the store, never full paths.
 - Show the cost before spending. Changed scenes are reported, never redrawn by themselves.
 - Never retry a paid request automatically. An error message says whether the request may have been charged; only a failed connection or an HTTP error is sure to be free.
-- Pretend and real pictures live in separate libraries. Only `bootstrap` decides which.
+- Pretend and real pictures live in separate libraries, and only `bootstrap` decides which: `--painter pretend` opens the pretend one, anything else the real one. Suggested commands carry `--painter pretend` when it was given.
+- No painter is assumed. Without `--painter` the use cases have none, so nothing can be spent.
+- A picture made by hand in another app follows the rules of drawing: the same prompt, approved sheets and limits. It is copied in as a new attempt with the model `by hand`, the current prompt and no cost. The user's file is never moved or changed.
 - Prices, limits and the API's shape come from Google's docs. They sit in named constants in `gemini` with the link and the date checked; update the date when you recheck.
 - Ports are plain blocking calls, one scene per call. No callbacks, no async: UniFFI and progress both rely on it.
 - The API key travels as `domain::ApiKey`, which cannot be printed, and is kept by a `KeyStore`. It never goes in arguments, environment variables, messages, logs or the database. The core knows nothing of the Keychain: the iPhone app will bring its own `KeyStore`.

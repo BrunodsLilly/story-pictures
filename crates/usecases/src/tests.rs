@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use domain::{Image, Scene, Session, Slug, Story, Subject, SubjectKind};
+use domain::{Cost, Image, Scene, Session, Slug, Story, Subject, SubjectKind};
 use fakes::{MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter};
 use ports::driving::{
-    AppError, Draft, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets, Selection,
+    AppError, Draft, DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets,
+    Selection,
 };
 
 use crate::UseCases;
@@ -21,7 +22,7 @@ fn app(painter: PretendPainter) -> (UseCases, Arc<PretendPainter>) {
     let app = UseCases {
         library: Arc::new(MemoryLibrary::default()),
         pictures: Arc::new(MemoryPictures::default()),
-        painter: painter.clone(),
+        painter: Some(painter.clone()),
         renderer: Arc::new(PlainRenderer),
         keys: Arc::new(MemoryKeys::default()),
     };
@@ -151,6 +152,99 @@ fn changed_words_are_reported_and_not_redrawn_by_themselves() {
     assert_eq!(app.make(&tale, 1).unwrap().outdated, [2]);
     app.draw(&tale, 1, 2).unwrap();
     assert!(app.make(&tale, 1).unwrap().outdated.is_empty());
+}
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n by hand";
+
+/// As `app`, but the user did not say who draws.
+fn without_painter() -> UseCases {
+    let (mut app, _) = app(PretendPainter::default());
+    app.painter = None;
+    app
+}
+
+#[test]
+fn nothing_is_drawn_without_a_painter() {
+    let app = without_painter();
+    let tale = ready(&app);
+    assert_eq!(
+        app.plan(&tale, 1, Selection::Missing).unwrap_err(),
+        AppError::NoPainter
+    );
+    assert_eq!(app.draw(&tale, 1, 1).unwrap_err(), AppError::NoPainter);
+}
+
+#[test]
+fn by_hand_gets_the_same_prompt_and_sheets_as_a_painter() {
+    let (app, painter) = app(PretendPainter::default());
+    let tale = ready(&app);
+    app.draw(&tale, 1, 2).unwrap();
+    let plan = app.prompts(&tale, 1, Selection::Missing).unwrap();
+    let scenes: Vec<_> = plan.scenes.iter().map(|s| s.scene).collect();
+    assert_eq!(scenes, [1, 3]);
+
+    let plan = app.prompts(&tale, 1, Selection::Scene(2)).unwrap();
+    let sent = &painter.requests()[0];
+    assert_eq!(plan.scenes.len(), 1);
+    assert_eq!(plan.scenes[0].prompt, sent.prompt);
+    let load = |name| app.pictures.load(name).unwrap();
+    let sheets: Vec<_> = plan.scenes[0].sheets.iter().map(load).collect();
+    assert_eq!(sheets, sent.sheets);
+    assert!(app.prompts(&tale, 1, Selection::Scene(9)).is_err());
+}
+
+#[test]
+fn by_hand_follows_the_rules_of_drawing() {
+    let app = without_painter();
+    app.import(draft()).unwrap();
+    let tale = slug("tale");
+    assert!(matches!(
+        app.prompts(&tale, 1, Selection::Missing),
+        Err(AppError::Rule(_))
+    ));
+    assert!(matches!(
+        app.accept(&tale, 1, 1, PNG.to_vec()),
+        Err(AppError::Rule(_))
+    ));
+}
+
+#[test]
+fn a_picture_made_by_hand_is_a_new_chosen_attempt_that_can_go_out_of_date() {
+    let (app, _) = app(PretendPainter::costing(50_400));
+    let tale = ready(&app);
+    let drawn = app.draw(&tale, 1, 1).unwrap();
+    let made = app.accept(&tale, 1, 1, PNG.to_vec()).unwrap();
+    assert_eq!((made.number, made.chosen), (2, true));
+    assert_eq!((made.model.as_str(), made.cost), ("by hand", Cost::ZERO));
+    assert_eq!(made.prompt, drawn.prompt);
+    assert_eq!(app.pictures.load(&made.file).unwrap().bytes, PNG);
+    app.pictures.load(&drawn.file).unwrap();
+
+    let mut changed = draft();
+    changed.session.scenes[0].moment = "yawns".into();
+    app.import(changed).unwrap();
+    let plan = app.prompts(&tale, 1, Selection::Missing).unwrap();
+    assert_eq!(plan.outdated, [1]);
+    app.accept(&tale, 1, 1, PNG.to_vec()).unwrap();
+    let plan = app.prompts(&tale, 1, Selection::Missing).unwrap();
+    assert!(plan.outdated.is_empty());
+}
+
+#[test]
+fn only_pictures_for_known_scenes_are_accepted() {
+    let app = without_painter();
+    let tale = ready(&app);
+    for bad in [&b"hello"[..], b"", b"<svg/>"] {
+        assert_eq!(
+            app.accept(&tale, 1, 1, bad.to_vec()).unwrap_err(),
+            AppError::NotAPicture
+        );
+    }
+    assert_eq!(
+        app.accept(&tale, 1, 9, PNG.to_vec()).unwrap_err(),
+        AppError::NotFound("scene 9".into())
+    );
+    assert!(app.library.attempts(&tale, 1).unwrap().is_empty());
 }
 
 #[test]

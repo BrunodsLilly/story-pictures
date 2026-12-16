@@ -1,4 +1,4 @@
-use domain::{Attempt, Cost, DomainError, Image, Session, Slug, Story};
+use domain::{Attempt, Cost, DomainError, Image, PictureName, Session, Slug, Story};
 
 use crate::driven::PortError;
 
@@ -12,6 +12,10 @@ pub enum AppError {
     NotFound(String),
     #[error("not drawn yet: {}", list(.0))]
     NotDrawn(Vec<u32>),
+    #[error("no painter was chosen")]
+    NoPainter,
+    #[error("not a PNG, JPEG or WebP picture")]
+    NotAPicture,
 }
 
 pub type AppResult<T> = Result<T, AppError>;
@@ -61,11 +65,36 @@ pub struct DrawPlan {
 
 pub trait DrawScenes: Send + Sync {
     /// Checks every rule and that the painter is ready, and adds up the cost.
-    /// Draws nothing.
+    /// Draws nothing. Like `draw`, fails if the app was started without a painter.
     fn plan(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<DrawPlan>;
     /// Draws one scene, so the caller can show progress between scenes.
     fn draw(&self, story: &Slug, session: u32, scene: u32) -> AppResult<Attempt>;
     fn choose(&self, story: &Slug, session: u32, scene: u32, attempt: u32) -> AppResult<()>;
+}
+
+/// What to give another app so that it draws one scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandPrompt {
+    pub scene: u32,
+    pub prompt: String,
+    /// In the order the prompt numbers them.
+    pub sheets: Vec<PictureName>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HandPlan {
+    pub scenes: Vec<HandPrompt>,
+    /// See [`DrawPlan::outdated`].
+    pub outdated: Vec<u32>,
+}
+
+/// For pictures the user makes in another app. Needs no painter.
+pub trait DrawByHand: Send + Sync {
+    /// Checks the same rules as drawing.
+    fn prompts(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<HandPlan>;
+    /// Adds a finished picture file as the scene's newest attempt and chooses
+    /// it. It counts as drawn from the scene's current words.
+    fn accept(&self, story: &Slug, session: u32, scene: u32, file: Vec<u8>) -> AppResult<Attempt>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

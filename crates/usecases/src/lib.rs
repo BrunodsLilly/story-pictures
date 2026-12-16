@@ -1,6 +1,7 @@
 //! Implements the driving ports by calling the driven ones.
 
 mod booklet;
+mod by_hand;
 mod draw;
 mod import;
 mod key;
@@ -9,16 +10,17 @@ mod tests;
 
 use std::sync::Arc;
 
-use domain::{Attempt, CastMember, Session, Sheet, Slug, Story};
+use domain::{Attempt, CastMember, Cost, Image, NewAttempt, Session, Sheet, Slug, Story};
 use ports::{
     driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore},
-    driving::{AppError, AppResult},
+    driving::{AppError, AppResult, Selection},
 };
 
 pub struct UseCases {
     pub library: Arc<dyn Library>,
     pub pictures: Arc<dyn PictureStore>,
-    pub painter: Arc<dyn Painter>,
+    /// None when the user did not say who draws. Then nothing can be spent.
+    pub painter: Option<Arc<dyn Painter>>,
     pub renderer: Arc<dyn BookletRenderer>,
     pub keys: Arc<dyn KeyStore>,
 }
@@ -42,6 +44,16 @@ impl Loaded {
             .ok_or_else(|| AppError::NotFound(format!("scene {number}")))
     }
 
+    fn select(&self, selection: Selection) -> AppResult<Vec<u32>> {
+        Ok(match selection {
+            Selection::Scene(n) => vec![self.scene(n)?.number],
+            Selection::Missing => {
+                let numbers = self.session.scenes.iter().map(|s| s.number);
+                numbers.filter(|&n| self.chosen(n).is_none()).collect()
+            }
+        })
+    }
+
     /// The scene's cast and prompt, or the rule that stops it being drawn.
     fn ready(&self, number: u32) -> AppResult<(Vec<CastMember<'_>>, String)> {
         let scene = self.scene(number)?;
@@ -62,6 +74,13 @@ impl Loaded {
     }
 }
 
+/// How a picture came to be.
+struct Made<'a> {
+    by: &'a str,
+    prompt: String,
+    cost: Cost,
+}
+
 impl UseCases {
     fn load(&self, story: &Slug, session: u32) -> AppResult<Loaded> {
         Ok(Loaded {
@@ -76,5 +95,31 @@ impl UseCases {
             sheets: self.library.sheets(story)?,
             attempts: self.library.attempts(story, session)?,
         })
+    }
+
+    fn painter(&self) -> AppResult<&dyn Painter> {
+        self.painter.as_deref().ok_or(AppError::NoPainter)
+    }
+
+    /// Saves a finished picture as the scene's newest attempt, and chooses it.
+    fn add_picture(
+        &self,
+        story: &Slug,
+        session: u32,
+        scene: u32,
+        image: &Image,
+        made: Made<'_>,
+    ) -> AppResult<Attempt> {
+        // The file first: a crash may leave a stray file, never a record without one.
+        let hint = format!("{story}/s{session:02}/scene-{scene:02}");
+        let file = self.pictures.save(&hint, image)?;
+        let attempt = NewAttempt {
+            scene,
+            file,
+            model: made.by.to_owned(),
+            prompt: made.prompt,
+            cost: made.cost,
+        };
+        Ok(self.library.add_attempt(story, session, attempt)?)
     }
 }

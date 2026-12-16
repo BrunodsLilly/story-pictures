@@ -9,7 +9,7 @@ use gemini::GeminiPainter;
 use html::HtmlRenderer;
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
-    driving::{DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets},
+    driving::{DrawByHand, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets},
 };
 use sqlite::SqliteLibrary;
 use usecases::UseCases;
@@ -25,7 +25,8 @@ pub enum PainterChoice {
 pub struct Config {
     /// The folder that holds everything.
     pub home: PathBuf,
-    pub painter: PainterChoice,
+    /// Without one, the real library opens but nothing can be drawn.
+    pub painter: Option<PainterChoice>,
     /// Where the painter's API key is kept: [`keychain`] on a Mac.
     pub keys: Arc<dyn KeyStore>,
     /// Draw through this address instead of Google's, for tests.
@@ -36,6 +37,7 @@ pub struct App {
     pub import: Arc<dyn ImportStory>,
     pub sheets: Arc<dyn PrepareSheets>,
     pub scenes: Arc<dyn DrawScenes>,
+    pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
     pub key: Arc<dyn KeepKey>,
     /// Where pictures are kept, for showing a path to the user.
@@ -50,18 +52,19 @@ pub fn keychain() -> Arc<dyn KeyStore> {
 
 pub fn start(config: Config) -> PortResult<App> {
     // Pretend pictures get their own library, so they never count as drawn in the real one.
-    let (home, painter): (PathBuf, Arc<dyn Painter>) = match config.painter {
-        PainterChoice::Pretend => (
+    let (home, painter): (PathBuf, Option<Arc<dyn Painter>>) = match config.painter {
+        None => (config.home, None),
+        Some(PainterChoice::Pretend) => (
             config.home.join("pretend"),
-            Arc::new(PretendPainter::default()),
+            Some(Arc::new(PretendPainter::default())),
         ),
-        PainterChoice::Gemini => {
+        Some(PainterChoice::Gemini) => {
             let painter = GeminiPainter::new(config.keys.clone());
             let painter = match &config.gemini_url {
                 Some(url) => painter.at(url),
                 None => painter,
             };
-            (config.home, Arc::new(painter))
+            (config.home, Some(Arc::new(painter)))
         }
     };
     std::fs::create_dir_all(&home).map_err(|e| PortError::new("creating the library", e))?;
@@ -77,6 +80,7 @@ pub fn start(config: Config) -> PortResult<App> {
         import: app.clone(),
         sheets: app.clone(),
         scenes: app.clone(),
+        by_hand: app.clone(),
         booklet: app.clone(),
         key: app,
         pictures,

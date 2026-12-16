@@ -7,6 +7,7 @@ mod tests;
 use std::{
     env,
     error::Error,
+    fmt::Display,
     fs,
     io::{self, BufRead, Write},
     path::PathBuf,
@@ -17,7 +18,10 @@ use std::{
 use bootstrap::{App, Config, PainterChoice};
 use clap::{Parser, Subcommand, ValueEnum};
 use domain::{Cost, Slug};
-use ports::{driven::KeyStore, driving::Selection};
+use ports::{
+    driven::KeyStore,
+    driving::{AppError, Selection},
+};
 
 #[derive(Parser)]
 #[command(
@@ -28,18 +32,17 @@ struct Args {
     /// Folder for stories and pictures
     #[arg(long, env = "STORY_HOME", global = true)]
     home: Option<PathBuf>,
-    /// Who draws. Pretend and real pictures are kept in separate libraries, so
-    /// give the same painter to every command for a story
-    #[arg(long, value_enum, default_value_t, global = true)]
-    painter: PainterName,
+    /// Who draws. Only `draw` needs it, except that pretend pictures have their
+    /// own library: to work there, give `--painter pretend` to every command
+    #[arg(long, value_enum, global = true)]
+    painter: Option<PainterName>,
     #[command(subcommand)]
     command: Command,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum PainterName {
     /// Free placeholder cards
-    #[default]
     Pretend,
     /// Google's Nano Banana 3, paid for with your API key
     Gemini,
@@ -52,13 +55,13 @@ impl PainterName {
             Self::Gemini => PainterChoice::Gemini,
         }
     }
+}
 
-    /// What to add to a suggested command so that it finds the same library.
-    fn option(self) -> &'static str {
-        match self {
-            Self::Pretend => "",
-            Self::Gemini => " --painter gemini",
-        }
+/// What to add to a suggested command so that it finds the same library.
+fn library_option(painter: Option<PainterName>) -> &'static str {
+    match painter {
+        Some(PainterName::Pretend) => " --painter pretend",
+        Some(PainterName::Gemini) | None => "",
     }
 }
 
@@ -93,6 +96,22 @@ enum Command {
         /// Do not ask before spending money
         #[arg(long)]
         yes: bool,
+    },
+    /// Show what to paste and attach in another app, to make the missing pictures there
+    Prompts {
+        story: String,
+        session: u32,
+        /// Show only this scene, even if it has a picture
+        #[arg(long)]
+        scene: Option<u32>,
+    },
+    /// Use a picture made in another app for a scene. The file is copied
+    Use {
+        story: String,
+        session: u32,
+        scene: u32,
+        /// A PNG, JPEG or WebP
+        file: PathBuf,
     },
     /// Go back to an earlier attempt at a scene
     Choose {
@@ -145,10 +164,12 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             .ok_or("cannot find your home folder; pass --home")?
             .join("Library/Application Support/story-pictures"),
     };
+    // Paths are shown to the user, who may be in another folder by then.
+    let home = std::path::absolute(home)?;
     let painter = args.painter;
     let app = bootstrap::start(Config {
         home,
-        painter: painter.choice(),
+        painter: painter.map(PainterName::choice),
         keys: around.keys.clone(),
         gemini_url: around.gemini_url.clone(),
     })?;
@@ -172,7 +193,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
                     around.out,
                     "  story approve {story} {}{}",
                     names.join(" "),
-                    painter.option()
+                    library_option(painter)
                 )?;
             }
         }
@@ -192,6 +213,31 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             let story = Slug::parse(&story)?;
             draw(&app, around, painter, &story, session, scene, yes)?;
         }
+        Command::Prompts {
+            story,
+            session,
+            scene,
+        } => show_prompts(&app, around, painter, &Slug::parse(&story)?, session, scene)?,
+        Command::Use {
+            story,
+            session,
+            scene,
+            file,
+        } => {
+            let story = Slug::parse(&story)?;
+            let named = |e: &dyn Display| format!("{}: {e}", file.display());
+            let bytes = fs::read(&file).map_err(|e| named(&e))?;
+            let attempt = match app.by_hand.accept(&story, session, scene, bytes) {
+                Err(e @ AppError::NotAPicture) => return Err(named(&e).into()),
+                other => other?,
+            };
+            writeln!(
+                around.out,
+                "Scene {scene} now uses attempt {}, made by hand: {}",
+                attempt.number,
+                app.pictures.join(attempt.file.as_str()).display()
+            )?;
+        }
         Command::Choose {
             story,
             session,
@@ -207,10 +253,11 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             session,
             out,
         } => {
-            let booklet = app.booklet.make(&Slug::parse(&story)?, session)?;
+            let story = Slug::parse(&story)?;
+            let booklet = app.booklet.make(&story, session)?;
             let out = out.unwrap_or_else(|| format!("{story}-{session}.html").into());
             fs::write(&out, &booklet.document).map_err(|e| format!("{}: {e}", out.display()))?;
-            warn_outdated(&booklet.outdated);
+            warn_outdated(&booklet.outdated, painter, &story, session);
             writeln!(
                 around.out,
                 "{} pictures in {}",
@@ -226,23 +273,26 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
 fn draw(
     app: &App,
     around: &mut Surroundings<'_>,
-    painter: PainterName,
+    painter: Option<PainterName>,
     story: &Slug,
     session: u32,
     scene: Option<u32>,
     yes: bool,
 ) -> Result<(), Box<dyn Error>> {
     let selection = scene.map_or(Selection::Missing, Selection::Scene);
-    let plan = app.scenes.plan(story, session, selection)?;
-    warn_outdated(&plan.outdated);
+    let plan = match app.scenes.plan(story, session, selection) {
+        Err(AppError::NoPainter) => return Err(who_draws(story, session).into()),
+        other => other?,
+    };
+    warn_outdated(&plan.outdated, painter, story, session);
     if plan.scenes.is_empty() {
         writeln!(around.out, "Every scene already has a picture.")?;
         return Ok(());
     }
     let total = plan.scenes.len();
     let note = match painter {
-        PainterName::Pretend => " (Pretend pictures.)",
-        PainterName::Gemini => "",
+        Some(PainterName::Pretend) => " (Pretend pictures.)",
+        Some(PainterName::Gemini) | None => "",
     };
     writeln!(around.out, "{total} to draw, about {}.{note}", plan.cost)?;
     if !yes && plan.cost > Cost::ZERO && !confirm(around)? {
@@ -265,10 +315,70 @@ fn draw(
     Ok(())
 }
 
-fn warn_outdated(scenes: &[u32]) {
+fn who_draws(story: &Slug, session: u32) -> String {
+    format!(
+        "say who draws:\n  \
+         --painter pretend   free placeholder cards, in their own library\n  \
+         --painter gemini    Google's Nano Banana 3, paid for with your API key\n\
+         Or make the pictures yourself in another app:\n  \
+         story prompts {story} {session}\n  \
+         story use {story} {session} SCENE FILE"
+    )
+}
+
+/// Paths and prompts stand at the start of their own lines, so they copy cleanly.
+fn show_prompts(
+    app: &App,
+    around: &mut Surroundings<'_>,
+    painter: Option<PainterName>,
+    story: &Slug,
+    session: u32,
+    scene: Option<u32>,
+) -> Result<(), Box<dyn Error>> {
+    let option = library_option(painter);
+    let selection = scene.map_or(Selection::Missing, Selection::Scene);
+    let plan = app.by_hand.prompts(story, session, selection)?;
+    warn_outdated(&plan.outdated, painter, story, session);
+    if plan.scenes.is_empty() {
+        writeln!(
+            around.out,
+            "Every scene already has a picture. Make the booklet with:\n  \
+             story book {story} {session}{option}"
+        )?;
+    }
+    for todo in plan.scenes {
+        let number = todo.scene;
+        writeln!(around.out, "===== Scene {number} =====\n")?;
+        if !todo.sheets.is_empty() {
+            writeln!(around.out, "Attach these sheets, in this order:\n")?;
+            for sheet in &todo.sheets {
+                let path = app.pictures.join(sheet.as_str());
+                writeln!(around.out, "{}", path.display())?;
+            }
+            writeln!(around.out)?;
+        }
+        writeln!(
+            around.out,
+            "Ask for a wide picture (16:9) if the app has that setting, and paste:\n\n\
+             {}\n\
+             Save the picture, then run this with its file name:\n  \
+             story use {story} {session} {number} FILE{option}\n",
+            todo.prompt
+        )?;
+    }
+    Ok(())
+}
+
+fn warn_outdated(scenes: &[u32], painter: Option<PainterName>, story: &Slug, session: u32) {
+    let (command, option) = match painter {
+        None => ("prompts", ""),
+        Some(PainterName::Pretend) => ("draw", " --painter pretend"),
+        Some(PainterName::Gemini) => ("draw", " --painter gemini"),
+    };
     for scene in scenes {
         eprintln!(
-            "Note: scene {scene} changed after it was drawn. Redo it with: draw ... --scene {scene}"
+            "Note: scene {scene} changed after its picture was made. Make it again with:\n  \
+             story {command} {story} {session} --scene {scene}{option}"
         );
     }
 }
