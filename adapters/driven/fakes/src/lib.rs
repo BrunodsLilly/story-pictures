@@ -3,7 +3,7 @@
 mod memory;
 mod painter;
 
-pub use memory::{MemoryLibrary, MemoryPictures};
+pub use memory::{MemoryKeys, MemoryLibrary, MemoryPictures};
 pub use painter::PretendPainter;
 
 use ports::driven::{Booklet, BookletRenderer, PortResult};

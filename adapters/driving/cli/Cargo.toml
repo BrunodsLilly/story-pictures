@@ -16,8 +16,12 @@ bootstrap.workspace = true
 clap.workspace = true
 domain.workspace = true
 ports.workspace = true
+rpassword.workspace = true
 serde.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+fakes.workspace = true
+gemini = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

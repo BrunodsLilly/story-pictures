@@ -36,6 +36,10 @@ impl Painter for PretendPainter {
         "pretend"
     }
 
+    fn ready(&self) -> PortResult<()> {
+        Ok(())
+    }
+
     fn estimate(&self, _sheets: usize) -> Cost {
         self.cost
     }

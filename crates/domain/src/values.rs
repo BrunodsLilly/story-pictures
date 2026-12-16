@@ -64,6 +64,33 @@ impl fmt::Display for PictureName {
     }
 }
 
+/// The secret that a paid service bills to. It cannot be printed: only
+/// [`ApiKey::reveal`] gives the text.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ApiKey(String);
+
+impl ApiKey {
+    /// Ignores space around the key, which often comes along when pasting.
+    pub fn parse(text: &str) -> Result<Self, DomainError> {
+        let text = text.trim();
+        if !text.is_empty() && text.chars().all(|c| c.is_ascii_graphic()) {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(DomainError::BadApiKey)
+        }
+    }
+
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for ApiKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ApiKey(hidden)")
+    }
+}
+
 /// Money in millionths of a US dollar, so sums are exact.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Cost(u64);
@@ -120,6 +147,16 @@ mod tests {
         assert!(PictureName::parse("hobbit/s01/scene-04.png").is_ok());
         for bad in ["", "/etc/x", "a/../b", "a//b", ".hidden", "a\\b"] {
             assert!(PictureName::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn keys_are_trimmed_and_never_shown() {
+        let key = ApiKey::parse(" secret-123\n").unwrap();
+        assert_eq!(key.reveal(), "secret-123");
+        assert_eq!(format!("{key:?}"), "ApiKey(hidden)");
+        for bad in ["", "  ", "two words", "line\nbreak", "kéy"] {
+            assert_eq!(ApiKey::parse(bad), Err(DomainError::BadApiKey));
         }
     }
 

@@ -10,7 +10,11 @@ workspace = true
 [dependencies]
 fakes.workspace = true
 files.workspace = true
+gemini.workspace = true
 html.workspace = true
 ports.workspace = true
 sqlite.workspace = true
 usecases.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keychain.workspace = true

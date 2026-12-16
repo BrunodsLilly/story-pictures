@@ -3,6 +3,7 @@
 mod booklet;
 mod draw;
 mod import;
+mod key;
 #[cfg(test)]
 mod tests;
 
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use domain::{Attempt, CastMember, Session, Sheet, Slug, Story};
 use ports::{
-    driven::{BookletRenderer, Library, Painter, PictureStore},
+    driven::{BookletRenderer, KeyStore, Library, Painter, PictureStore},
     driving::{AppError, AppResult},
 };
 
@@ -19,6 +20,7 @@ pub struct UseCases {
     pub pictures: Arc<dyn PictureStore>,
     pub painter: Arc<dyn Painter>,
     pub renderer: Arc<dyn BookletRenderer>,
+    pub keys: Arc<dyn KeyStore>,
 }
 
 /// Everything saved about one session.

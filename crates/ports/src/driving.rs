@@ -38,6 +38,11 @@ pub trait PrepareSheets: Send + Sync {
     fn approve(&self, story: &Slug, subject: &Slug) -> AppResult<()>;
 }
 
+pub trait KeepKey: Send + Sync {
+    /// Stores the painter's API key, replacing any earlier one.
+    fn keep(&self, key: &str) -> AppResult<()>;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Selection {
     /// Scenes with no picture yet.
@@ -55,7 +60,8 @@ pub struct DrawPlan {
 }
 
 pub trait DrawScenes: Send + Sync {
-    /// Checks every rule and adds up the cost. Draws nothing.
+    /// Checks every rule and that the painter is ready, and adds up the cost.
+    /// Draws nothing.
     fn plan(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<DrawPlan>;
     /// Draws one scene, so the caller can show progress between scenes.
     fn draw(&self, story: &Slug, session: u32, scene: u32) -> AppResult<Attempt>;

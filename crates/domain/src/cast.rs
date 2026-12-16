@@ -2,8 +2,9 @@ use crate::{DomainError, Scene, Sheet, Story, Subject, SubjectKind};
 
 /// The image model keeps at most this many characters consistent in one picture.
 pub const MAX_CHARACTERS: usize = 4;
-/// The most reference pictures one request may carry.
-pub const MAX_SHEETS: usize = 14;
+/// The same limit for places and things, counted by sheet: one that goes by its
+/// description alone is free. Together these are the model's 14 pictures.
+pub const MAX_OBJECT_SHEETS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CastMember<'a> {
@@ -45,19 +46,24 @@ pub fn cast<'a>(
             _ => members.push(CastMember { subject, sheet }),
         }
     }
+    // Every character has a sheet by now.
+    let sheets = members.iter().filter(|m| m.sheet.is_some()).count();
     let characters = members
         .iter()
         .filter(|m| m.subject.kind == SubjectKind::Character)
         .count();
+    let objects = sheets - characters;
     if characters > MAX_CHARACTERS {
         return Err(DomainError::TooManyCharacters {
             scene: n,
             count: characters,
         });
     }
-    let count = members.iter().filter(|m| m.sheet.is_some()).count();
-    if count > MAX_SHEETS {
-        return Err(DomainError::TooManySheets { scene: n, count });
+    if objects > MAX_OBJECT_SHEETS {
+        return Err(DomainError::TooManyObjectSheets {
+            scene: n,
+            count: objects,
+        });
     }
     Ok(members)
 }
@@ -142,5 +148,32 @@ mod tests {
             cast(&story, &scene(&["c0", "c1", "c2", "c3", "c4"]), &sheets),
             Err(DomainError::TooManyCharacters { scene: 1, count: 5 })
         );
+    }
+
+    #[test]
+    fn places_and_things_have_their_own_limit() {
+        let mut story = story(4);
+        let mut names: Vec<String> = (0..4).map(|i| format!("c{i}")).collect();
+        for i in 0..11 {
+            names.push(format!("t{i}"));
+            story.subjects.push(Subject {
+                slug: slug(&format!("t{i}")),
+                name: format!("T{i}"),
+                kind: SubjectKind::Thing,
+                description: "something".into(),
+            });
+        }
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let sheets: Vec<_> = names.iter().map(|n| sheet(n, true)).collect();
+        assert!(cast(&story, &scene(&names[..14]), &sheets).is_ok());
+        assert_eq!(
+            cast(&story, &scene(&names[4..]), &sheets),
+            Err(DomainError::TooManyObjectSheets {
+                scene: 1,
+                count: 11
+            })
+        );
+        // The eleventh may still come along without a sheet.
+        assert!(cast(&story, &scene(&names), &sheets[..14]).is_ok());
     }
 }

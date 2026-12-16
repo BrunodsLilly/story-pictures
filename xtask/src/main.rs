@@ -21,16 +21,24 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("usecases", &["domain", "ports", "prompts"]),
         ("fakes", &["domain", "ports"]),
         ("files", &["domain", "ports"]),
+        ("gemini", &["domain", "ports"]),
         ("html", &["domain", "ports"]),
+        ("keychain", &["domain", "ports"]),
         ("sqlite", &["domain", "ports"]),
         (
             "bootstrap",
-            &["fakes", "files", "html", "ports", "sqlite", "usecases"],
+            &[
+                "fakes", "files", "gemini", "html", "keychain", "ports", "sqlite", "usecases",
+            ],
         ),
         ("cli", &["bootstrap", "domain", "ports"]),
         ("xtask", &[]),
     ])
 }
+
+/// Outside crates that only one crate may use, so that the network and the
+/// Keychain each have a single way in.
+const RESERVED: &[(&str, &str)] = &[("ureq", "gemini"), ("security-framework", "keychain")];
 
 fn main() -> ExitCode {
     let ok = match std::env::args().nth(1).as_deref() {
@@ -99,6 +107,10 @@ fn deps() -> bool {
                 }
             } else if inside && other != "thiserror" {
                 problems.push(format!("{name} is on the inside and must not use {other}"));
+            }
+            let owner = RESERVED.iter().find(|(used, _)| *used == other);
+            if let Some((_, owner)) = owner.filter(|(_, owner)| *owner != name) {
+                problems.push(format!("only {owner} may use {other}, not {name}"));
             }
         }
         if inside {

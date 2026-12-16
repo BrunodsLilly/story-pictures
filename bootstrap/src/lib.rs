@@ -5,10 +5,11 @@ use std::{path::PathBuf, sync::Arc};
 
 use fakes::PretendPainter;
 use files::PictureFolder;
+use gemini::GeminiPainter;
 use html::HtmlRenderer;
 use ports::{
-    driven::{Painter, PortError, PortResult},
-    driving::{DrawScenes, ImportStory, MakeBooklet, PrepareSheets},
+    driven::{KeyStore, Painter, PortError, PortResult},
+    driving::{DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets},
 };
 use sqlite::SqliteLibrary;
 use usecases::UseCases;
@@ -17,13 +18,18 @@ use usecases::UseCases;
 pub enum PainterChoice {
     /// Placeholder pictures. Free, and needs no key.
     Pretend,
+    /// Google's Nano Banana 3. Paid, and needs a key.
+    Gemini,
 }
 
-#[derive(Debug, Clone)]
 pub struct Config {
     /// The folder that holds everything.
     pub home: PathBuf,
     pub painter: PainterChoice,
+    /// Where the painter's API key is kept: [`keychain`] on a Mac.
+    pub keys: Arc<dyn KeyStore>,
+    /// Draw through this address instead of Google's, for tests.
+    pub gemini_url: Option<String>,
 }
 
 pub struct App {
@@ -31,8 +37,15 @@ pub struct App {
     pub sheets: Arc<dyn PrepareSheets>,
     pub scenes: Arc<dyn DrawScenes>,
     pub booklet: Arc<dyn MakeBooklet>,
+    pub key: Arc<dyn KeepKey>,
     /// Where pictures are kept, for showing a path to the user.
     pub pictures: PathBuf,
+}
+
+/// The Mac's login Keychain.
+#[cfg(target_os = "macos")]
+pub fn keychain() -> Arc<dyn KeyStore> {
+    Arc::new(keychain::Keychain)
 }
 
 pub fn start(config: Config) -> PortResult<App> {
@@ -42,6 +55,14 @@ pub fn start(config: Config) -> PortResult<App> {
             config.home.join("pretend"),
             Arc::new(PretendPainter::default()),
         ),
+        PainterChoice::Gemini => {
+            let painter = GeminiPainter::new(config.keys.clone());
+            let painter = match &config.gemini_url {
+                Some(url) => painter.at(url),
+                None => painter,
+            };
+            (config.home, Arc::new(painter))
+        }
     };
     std::fs::create_dir_all(&home).map_err(|e| PortError::new("creating the library", e))?;
     let pictures = home.join("pictures");
@@ -50,12 +71,14 @@ pub fn start(config: Config) -> PortResult<App> {
         pictures: Arc::new(PictureFolder::new(pictures.clone())),
         painter,
         renderer: Arc::new(HtmlRenderer),
+        keys: config.keys,
     });
     Ok(App {
         import: app.clone(),
         sheets: app.clone(),
         scenes: app.clone(),
-        booklet: app,
+        booklet: app.clone(),
+        key: app,
         pictures,
     })
 }

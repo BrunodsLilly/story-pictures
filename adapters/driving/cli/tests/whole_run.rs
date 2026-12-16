@@ -57,7 +57,9 @@ fn from_story_file_to_booklet() {
             .contains("not drawn yet: scene 1, scene 2")
     );
 
-    assert!(run.ok(&["draw", "lantern-fox", "1"]).contains("[4/4]"));
+    let drawn = run.ok(&["draw", "lantern-fox", "1"]);
+    assert!(drawn.contains("(Pretend pictures.)"), "{drawn}");
+    assert!(drawn.contains("[4/4]"), "{drawn}");
     assert!(
         run.ok(&["draw", "lantern-fox", "1"])
             .contains("already has a picture")

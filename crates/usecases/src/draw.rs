@@ -22,6 +22,9 @@ impl DrawScenes for UseCases {
             let sheets = cast.iter().filter(|m| m.sheet.is_some()).count();
             cost = cost + self.painter.estimate(sheets);
         }
+        if !scenes.is_empty() {
+            self.painter.ready()?;
+        }
         let mut outdated = loaded.outdated();
         outdated.retain(|n| !scenes.contains(n));
         Ok(DrawPlan {

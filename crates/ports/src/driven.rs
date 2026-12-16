@@ -1,6 +1,6 @@
 use std::fmt::Display;
 
-use domain::{Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
+use domain::{ApiKey, Attempt, Cost, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -29,9 +29,22 @@ pub struct Painting {
 
 pub trait Painter: Send + Sync {
     fn model(&self) -> &str;
+    /// Fails if it could not draw at all, such as when it has no key. Sends
+    /// nothing and costs nothing.
+    fn ready(&self) -> PortResult<()>;
     /// What one picture should cost, before it is drawn.
     fn estimate(&self, sheets: usize) -> Cost;
+    /// Asks once. Never tries again by itself, because the first try may have
+    /// been charged.
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;
+}
+
+/// Keeps the painter's API key out of files, logs and the library. Each app
+/// brings its own: the Mac has the Keychain.
+pub trait KeyStore: Send + Sync {
+    /// Replaces any earlier key.
+    fn save(&self, key: &ApiKey) -> PortResult<()>;
+    fn load(&self) -> PortResult<Option<ApiKey>>;
 }
 
 pub trait Library: Send + Sync {

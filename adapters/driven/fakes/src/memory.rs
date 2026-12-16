@@ -3,8 +3,8 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 
-use domain::{Attempt, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
-use ports::driven::{Library, PictureStore, PortError, PortResult};
+use domain::{ApiKey, Attempt, Image, NewAttempt, PictureName, Session, Sheet, Slug, Story};
+use ports::driven::{KeyStore, Library, PictureStore, PortError, PortResult};
 
 #[derive(Default)]
 struct Shelf {
@@ -103,6 +103,21 @@ impl Library for MemoryLibrary {
             }
         }
         Ok(found)
+    }
+}
+
+#[derive(Default)]
+pub struct MemoryKeys(Mutex<Option<ApiKey>>);
+
+impl KeyStore for MemoryKeys {
+    fn save(&self, key: &ApiKey) -> PortResult<()> {
+        *self.0.lock().expect("a test panicked while saving") = Some(key.clone());
+        Ok(())
+    }
+
+    fn load(&self) -> PortResult<Option<ApiKey>> {
+        let key = self.0.lock().expect("a test panicked while saving");
+        Ok(key.clone())
     }
 }
 

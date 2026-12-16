@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use domain::{Image, Scene, Session, Slug, Story, Subject, SubjectKind};
-use fakes::{MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter};
+use fakes::{MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter};
 use ports::driving::{
-    AppError, Draft, DrawScenes, ImportStory, MakeBooklet, PrepareSheets, Selection,
+    AppError, Draft, DrawScenes, ImportStory, KeepKey, MakeBooklet, PrepareSheets, Selection,
 };
 
 use crate::UseCases;
@@ -23,6 +23,7 @@ fn app(painter: PretendPainter) -> (UseCases, Arc<PretendPainter>) {
         pictures: Arc::new(MemoryPictures::default()),
         painter: painter.clone(),
         renderer: Arc::new(PlainRenderer),
+        keys: Arc::new(MemoryKeys::default()),
     };
     (app, painter)
 }
@@ -160,6 +161,16 @@ fn a_new_sheet_needs_approval_again_but_the_same_one_does_not() {
     let mut changed = draft();
     changed.sheets[0].1 = image("another fox");
     assert_eq!(app.import(changed).unwrap(), [slug("fox")]);
+}
+
+#[test]
+fn a_key_is_kept_and_a_bad_one_changes_nothing() {
+    let (app, _) = app(PretendPainter::default());
+    app.keep("first").unwrap();
+    app.keep(" second\n").unwrap();
+    let error = app.keep("not a key").unwrap_err();
+    assert!(!error.to_string().contains("not a key"), "{error}");
+    assert_eq!(app.keys.load().unwrap().unwrap().reveal(), "second");
 }
 
 #[test]

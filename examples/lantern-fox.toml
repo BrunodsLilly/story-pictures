@@ -9,14 +9,14 @@ id = "fen"
 name = "Fen"
 kind = "character"
 description = "A small red fox with one white ear, a blue knitted scarf and a brass lantern."
-sheet = "sheets/fen.svg"
+sheet = "sheets/fen.png"
 
 [[subjects]]
 id = "odile"
 name = "Odile"
 kind = "character"
 description = "A round grey owl with big yellow eyes and tiny gold spectacles."
-sheet = "sheets/odile.svg"
+sheet = "sheets/odile.png"
 
 [[subjects]]
 id = "birch-wood"
