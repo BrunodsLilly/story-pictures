@@ -14,7 +14,8 @@ read: the app takes those from the text.
 
 How to work
 1. Call read_book. It gives the text in numbered pieces, and what is planned so far.
-2. Call save_cast with the title, the style and the characters, places and things.
+2. Call save_cast with the title, the style and the characters, places and things. If \
+some are saved already, send only what is new.
 3. Call save_scenes with all the scenes.
 4. Read what the tools answer. If a tool refuses, fix what it says and call it again. \
 If it names scenes with far too many or too few words, cut them differently, unless \
@@ -35,9 +36,11 @@ hair or fur, clothes, exact colors, and one or two marks to know them by. Use wh
 text says and fill in the rest. No feelings, no actions, no story. Write a place \
 without anyone in it.
 - The style is one line for every picture: technique, light, colors, mood.
-- Keep the title, the style and the descriptions that are saved already, word for word, \
-unless the parent asks for a change. A new description means that a new sheet must be \
-drawn and paid for, and a new style means new sheets for everyone.
+- A title, a style and a cast that are saved already stay as they are, unless the parent \
+asks for a change. Leave them out of save_cast and they stay. Use the saved ids for those \
+who are in this text too, and never save one of them again under another id. A new \
+description means that a new sheet must be drawn and paid for, and a new style means new \
+sheets for everyone.
 
 The scenes
 - Together the scenes use every piece once and in order. Cut where the picture should \
@@ -164,7 +167,8 @@ fn on_one_line(text: &str) -> String {
 fn look(story: &Story, sheets: &[Sheet]) -> String {
     let mut out = format!(
         "Saved title: {}\nSaved style: {}\nSaved cast:\n",
-        story.title, story.style
+        on_one_line(&story.title),
+        on_one_line(&story.style)
     );
     for subject in &story.subjects {
         let sheet = match sheets.iter().find(|s| s.subject == subject.slug) {
@@ -176,8 +180,8 @@ fn look(story: &Story, sheets: &[Sheet]) -> String {
             "- {} ({}, {sheet}) {}: {}\n",
             subject.slug,
             kind(subject.kind),
-            subject.name,
-            subject.description
+            on_one_line(&subject.name),
+            on_one_line(&subject.description)
         ));
     }
     out

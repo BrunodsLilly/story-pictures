@@ -131,8 +131,10 @@ pub struct PlacedScene {
 /// What every picture in a story shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Look {
-    pub title: String,
-    pub style: String,
+    /// Without one, the saved title stays. A new story needs one.
+    pub title: Option<String>,
+    /// As the title.
+    pub style: Option<String>,
     /// Those that are new or change. The others stay as they are.
     pub subjects: Vec<Subject>,
 }
@@ -143,7 +145,8 @@ pub trait PlanBook: Send + Sync {
     /// Fails if the session holds other words than these.
     fn book(&self, text: &BookText) -> AppResult<Book>;
     /// Returns whose sheet does not fit the new look. Those sheets are not
-    /// approved any more.
+    /// approved any more. What differs from the saved words only in its spaces
+    /// and line breaks is no change.
     fn set_look(&self, text: &BookText, look: Look) -> AppResult<Vec<Slug>>;
     /// Puts these scenes in place of the ones that have their words now. Together
     /// with the scenes that stay, they must use every piece once. Pictures stay

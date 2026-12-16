@@ -76,11 +76,16 @@ pub fn all() -> Vec<Tool> {
             about: "Saves the title, the style, and the cast members that are new or change. \
                     The others stay. Says whose sheet must be drawn again.",
             input: vec![
-                field("title", Shape::Text, "The title of the book."),
-                field(
+                optional(
+                    "title",
+                    Shape::Text,
+                    "The title of the book. Leave it out to keep the saved one.",
+                ),
+                optional(
                     "style",
                     Shape::Text,
-                    "One line on how every picture is drawn.",
+                    "One line on how every picture is drawn. Leave it out to keep the saved \
+                     one.",
                 ),
                 field("cast", list(subject), "Those who are new or change."),
             ],
@@ -183,9 +188,10 @@ impl Agent {
                 description: input::text(subject, "description").to_owned(),
             })
         });
+        let given = |name| Some(input::text(input, name).to_owned()).filter(|t| !t.is_empty());
         let look = Look {
-            title: input::text(input, "title").to_owned(),
-            style: input::text(input, "style").to_owned(),
+            title: given("title"),
+            style: given("style"),
             subjects: subjects.collect::<AppResult<_>>()?,
         };
         let unfit = self.plan.set_look(&run.text, look)?;

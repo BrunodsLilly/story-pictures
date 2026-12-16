@@ -76,22 +76,51 @@ impl UseCases {
     }
 }
 
-fn tidy(mut look: Look) -> AppResult<Look> {
+/// The new words on one line. If they are the saved ones, those stay to the letter,
+/// with the line breaks and the length that a story file may have given them.
+fn words(new: &str, saved: Option<&str>, what: &str, most: usize) -> AppResult<String> {
+    let line = |text: &str| one_line(text, what, usize::MAX);
+    match saved {
+        Some(saved) if line(saved) == line(new) => Ok(saved.to_owned()),
+        _ => Ok(one_line(new, what, most)?),
+    }
+}
+
+/// The story with the new look. What the look leaves out stays as it is saved.
+fn story_with(look: Look, slug: &Slug, saved: Option<&Story>) -> AppResult<Story> {
     if look.subjects.len() > MOST_SUBJECTS {
         return Err(AppError::Rule(DomainError::TooManySubjects {
             count: look.subjects.len(),
             most: MOST_SUBJECTS,
         }));
     }
-    look.title = one_line(&look.title, "the story title", NAME)?;
-    look.style = one_line(&look.style, "the style line", STYLE)?;
-    for subject in &mut look.subjects {
+    let shared = |new: Option<String>, saved: Option<&str>, what: &str, most: usize| {
+        let new = new.as_deref().or(saved).unwrap_or_default();
+        words(new, saved, what, most)
+    };
+    let title = saved.map(|s| s.title.as_str());
+    let style = saved.map(|s| s.style.as_str());
+    let mut new = Story {
+        slug: slug.clone(),
+        title: shared(look.title, title, "the story title", NAME)?,
+        style: shared(look.style, style, "the style line", STYLE)?,
+        subjects: look.subjects,
+    };
+    for subject in &mut new.subjects {
         let slug = &subject.slug;
-        subject.name = one_line(&subject.name, &format!("the name of {slug}"), NAME)?;
+        let saved = saved.and_then(|s| s.subject(slug));
+        let what = format!("the name of {slug}");
+        let name = saved.map(|s| s.name.as_str());
+        subject.name = words(&subject.name, name, &what, NAME)?;
         let what = format!("the description of {slug}");
-        subject.description = one_line(&subject.description, &what, DESCRIPTION)?;
+        let description = saved.map(|s| s.description.as_str());
+        subject.description = words(&subject.description, description, &what, DESCRIPTION)?;
     }
-    Ok(look)
+    new.check()?;
+    Ok(match saved {
+        Some(saved) => saved.clone().merge(new),
+        None => new,
+    })
 }
 
 /// Puts the new scenes among the saved ones, whose own words stay as they are.
@@ -145,19 +174,8 @@ impl PlanBook for UseCases {
     fn set_look(&self, text: &BookText, look: Look) -> AppResult<Vec<Slug>> {
         // Never touches a story that this text is not a part of.
         self.placed(text, &manuscript(text)?)?;
-        let look = tidy(look)?;
-        let new = Story {
-            slug: text.story.clone(),
-            title: look.title,
-            style: look.style,
-            subjects: look.subjects,
-        };
-        new.check()?;
         let saved = self.library.story(&text.story)?;
-        let story = match saved.clone() {
-            Some(saved) => saved.merge(new),
-            None => new,
-        };
+        let story = story_with(look, &text.story, saved.as_ref())?;
         let drawn_from = |story: &Story, slug: &Slug| {
             let subject = story.subject(slug)?;
             Some(prompts::sheet_prompt(story, subject))

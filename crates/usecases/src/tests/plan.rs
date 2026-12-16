@@ -33,8 +33,8 @@ fn subject(name: &str, kind: SubjectKind, description: &str) -> Subject {
 
 fn look() -> Look {
     Look {
-        title: "Tale".into(),
-        style: "ink".into(),
+        title: Some("Tale".into()),
+        style: Some("ink".into()),
         subjects: vec![subject("fox", SubjectKind::Character, "a red fox")],
     }
 }
@@ -212,7 +212,7 @@ fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
     };
     let approved = || app.sheet(&tale, &fox).unwrap().approved;
     let mut look = Look {
-        title: "Another title".into(),
+        title: Some("Another title".into()),
         ..look()
     };
     look.subjects[0].name = "Fox".into();
@@ -225,9 +225,41 @@ fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
     assert_eq!(app.set_look(&next, look.clone()).unwrap(), *redrawn);
     assert!(!approved());
     approve(&app);
-    look.style = "oil".into();
+    look.style = Some("oil".into());
     assert_eq!(app.set_look(&next, look).unwrap(), *redrawn);
     assert!(!approved());
+}
+
+#[test]
+fn what_is_left_out_or_only_spaced_otherwise_stays_to_the_letter() {
+    let (app, _) = app(PretendPainter::default());
+    let nothing = Look {
+        title: None,
+        style: None,
+        subjects: vec![],
+    };
+    let error = app.set_look(&text(), nothing.clone()).unwrap_err();
+    assert_eq!(error.to_string(), "the story title is empty");
+
+    // A file written by hand may have line breaks, and more letters than a model may.
+    let mut import = draft();
+    import.session = 2;
+    import.story.style = "ink,\n  thin lines ".into();
+    import.story.subjects[0].description = format!("a red fox\n{}", "x".repeat(900));
+    app.import(import.clone()).unwrap();
+    approve(&app);
+    let mut retyped = Look {
+        title: Some(" Tale".into()),
+        style: Some("ink, thin lines".into()),
+        subjects: import.story.subjects.clone(),
+    };
+    retyped.subjects[0].description = format!("a red  fox {}", "x".repeat(900));
+    for look in [nothing, retyped] {
+        assert_eq!(app.set_look(&text(), look).unwrap(), []);
+        let saved = app.book(&text()).unwrap().story.unwrap();
+        assert_eq!(saved, import.story);
+        assert!(app.sheet(&slug("tale"), &slug("fox")).unwrap().approved);
+    }
 }
 
 #[test]
