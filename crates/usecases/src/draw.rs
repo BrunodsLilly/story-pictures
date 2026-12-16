@@ -1,61 +1,100 @@
-use domain::{Cost, SceneName, SceneRef, Slug};
+use domain::{Cost, Scene, SceneId, SceneName, SceneRef, Slug};
+use person::AcceptCost;
 use ports::{
-    driven::PaintRequest,
-    driving::{AppError, AppResult, DrawPlan, DrawScenes, NewPicture, Selection},
+    driven::{PaintRequest, Painter},
+    driving::{AppError, AppResult, DrawPlan, DrawScenes, NewPicture, QuoteId, Selection},
 };
 
-use crate::{Made, UseCases};
+use crate::{Loaded, Made, UseCases, quotes::Job};
+
+impl AcceptCost for UseCases {
+    fn accept_cost(&self, quote: &QuoteId, cost: Cost) -> AppResult<()> {
+        self.quotes.accept(quote, cost)
+    }
+}
+
+/// What drawing the scene would send now, and its price.
+fn job(loaded: &Loaded, scene: &Scene, painter: &dyn Painter) -> AppResult<Job> {
+    let (cast, prompt) = loaded.ready(scene)?;
+    let sheets: Vec<_> = cast
+        .iter()
+        .filter_map(|m| m.sheet)
+        .map(|s| (s.subject.clone(), s.file.clone()))
+        .collect();
+    Ok(Job {
+        story: loaded.story.slug.clone(),
+        session: loaded.session.number,
+        scene: scene.id.clone(),
+        model: painter.model().to_owned(),
+        prompt,
+        cost: painter.estimate(sheets.len()),
+        sheets,
+    })
+}
 
 impl DrawScenes for UseCases {
     fn plan(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<DrawPlan> {
         let painter = self.painter()?;
         let loaded = self.load(story, session)?;
         let scenes = loaded.select(&selection)?;
-        let mut cost = Cost::ZERO;
-        for scene in &scenes {
-            let (cast, _) = loaded.ready(scene)?;
-            let sheets = cast.iter().filter(|m| m.sheet.is_some()).count();
-            cost = cost + painter.estimate(sheets);
-        }
+        let jobs = scenes.iter().map(|scene| job(&loaded, scene, painter));
+        let jobs = jobs.collect::<AppResult<Vec<_>>>()?;
         if !scenes.is_empty() {
             painter.ready()?;
         }
         let mut outdated = loaded.outdated();
         outdated.retain(|name| scenes.iter().all(|s| s.id != name.id));
         Ok(DrawPlan {
-            scenes: scenes.into_iter().map(|s| s.name()).collect(),
-            cost,
+            scenes: scenes.into_iter().map(Scene::name).collect(),
+            cost: jobs.iter().map(|j| j.cost).sum(),
+            quote: self.quotes.add(jobs),
             outdated,
         })
     }
 
-    fn draw(&self, story: &Slug, session: u32, scene: &SceneRef) -> AppResult<NewPicture> {
+    fn draw(&self, quote: &QuoteId, scene: &SceneId) -> AppResult<NewPicture> {
         let painter = self.painter()?;
-        let loaded = self.load(story, session)?;
-        let scene = loaded.scene(scene)?;
-        let (cast, prompt) = loaded.ready(scene)?;
+        let accepted = self.quotes.accepted(quote, scene)?;
+        let loaded = self.load(&accepted.story, accepted.session)?;
+        // Also when the scene is gone or a rule now stops it: a new plan says why.
+        let scene = loaded
+            .scene(&SceneRef::Id(scene.clone()))
+            .ok()
+            .filter(|s| job(&loaded, s, painter).is_ok_and(|now| now == accepted))
+            .ok_or_else(|| AppError::QuoteOutOfDate(scene.clone()))?;
         let mut sheets = Vec::new();
-        for sheet in cast.iter().filter_map(|m| m.sheet) {
+        for (subject, file) in &accepted.sheets {
             // Only the copy that is sent gets smaller. The saved sheet, and its
             // approval, stay as they are.
-            let saved = self.pictures.load(&sheet.file)?;
+            let saved = self.pictures.load(file)?;
             let smaller = self
                 .shrinker
                 .shrink(&saved, painter.sheet_limit())
                 .map_err(|cause| AppError::UnusableSheet {
-                    subject: sheet.subject.clone(),
+                    subject: subject.clone(),
                     cause,
                 })?;
             sheets.push(smaller.unwrap_or(saved));
         }
-        let request = PaintRequest { prompt, sheets };
+        let request = PaintRequest {
+            prompt: accepted.prompt,
+            sheets,
+        };
+        // Before sending, because a request that fails may still be charged.
+        self.quotes.use_up(quote, &scene.id)?;
         let painting = painter.paint(&request)?;
         let made = Made {
             by: painter.model(),
             prompt: request.prompt,
             cost: painting.cost,
         };
-        self.add_picture(story, session, scene, &painting.image, made)
+        self.add_picture(
+            &accepted.story,
+            accepted.session,
+            scene,
+            &painting.image,
+            made,
+        )
     }
 
     fn choose(

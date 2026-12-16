@@ -1,3 +1,5 @@
+mod spending;
+
 use std::sync::Arc;
 
 use domain::{
@@ -7,13 +9,13 @@ use domain::{
 use fakes::{
     CuttingShrinker, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer, PretendPainter,
 };
-use person::{ApproveSheets, KeepKey};
+use person::{AcceptCost, ApproveSheets, KeepKey};
 use ports::driving::{
-    AppError, BookletOrder, Draft, DrawByHand, DrawScenes, Edition, ImportStory, MakeBooklet,
-    Selection, ShowScenes, ShowSheets,
+    AppError, AppResult, BookletOrder, Draft, DrawByHand, DrawPlan, DrawScenes, Edition,
+    ImportStory, MakeBooklet, NewPicture, QuoteId, Selection, ShowScenes, ShowSheets,
 };
 
-use crate::UseCases;
+use crate::{Quotes, UseCases};
 
 fn slug(text: &str) -> Slug {
     Slug::parse(text).unwrap()
@@ -49,6 +51,7 @@ fn app(painter: PretendPainter) -> (UseCases, Arc<PretendPainter>) {
         painter: Some(painter.clone()),
         renderer: Arc::new(PlainRenderer),
         keys: Arc::new(MemoryKeys::default()),
+        quotes: Quotes::default(),
     };
     (app, painter)
 }
@@ -93,6 +96,20 @@ fn ready(app: &UseCases) -> Slug {
     slug("tale")
 }
 
+/// Quotes one scene, says yes and draws it.
+fn draw(app: &UseCases, scene: u32) -> AppResult<NewPicture> {
+    let plan = app.plan(&slug("tale"), 1, Selection::Scene(at(scene)))?;
+    app.accept_cost(&plan.quote, plan.cost)?;
+    app.draw(&plan.quote, &plan.scenes[0].id)
+}
+
+/// A yes to the cost of every scene with no picture.
+fn accepted(app: &UseCases) -> DrawPlan {
+    let plan = app.plan(&slug("tale"), 1, Selection::Missing).unwrap();
+    app.accept_cost(&plan.quote, plan.cost).unwrap();
+    plan
+}
+
 #[test]
 fn nothing_is_drawn_before_the_sheet_is_approved() {
     let (app, painter) = app(PretendPainter::default());
@@ -102,7 +119,7 @@ fn nothing_is_drawn_before_the_sheet_is_approved() {
         app.plan(&tale, 1, Selection::Missing),
         Err(AppError::Rule(_))
     ));
-    assert!(app.draw(&tale, 1, &at(1)).is_err());
+    assert!(draw(&app, 1).is_err());
     assert_eq!(painter.requests().len(), 0);
 }
 
@@ -113,7 +130,7 @@ fn draws_only_what_is_missing_and_sends_the_sheet() {
     let plan = app.plan(&tale, 1, Selection::Missing).unwrap();
     assert_eq!(numbers(&plan.scenes), [1, 2, 3]);
     assert_eq!(plan.cost.as_micros(), 151_200);
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     let plan = app.plan(&tale, 1, Selection::Missing).unwrap();
     assert_eq!(numbers(&plan.scenes), [1, 3]);
     let requests = painter.requests();
@@ -126,11 +143,8 @@ fn draws_only_what_is_missing_and_sends_the_sheet() {
 fn a_failed_picture_keeps_the_earlier_ones() {
     let (app, _) = app(PretendPainter::failing_after(1));
     let tale = ready(&app);
-    app.draw(&tale, 1, &at(1)).unwrap();
-    assert!(matches!(
-        app.draw(&tale, 1, &at(2)),
-        Err(AppError::Outside(_))
-    ));
+    draw(&app, 1).unwrap();
+    assert!(matches!(draw(&app, 2), Err(AppError::Outside(_))));
     let plan = app.plan(&tale, 1, Selection::Missing).unwrap();
     assert_eq!(numbers(&plan.scenes), [2, 3]);
 }
@@ -139,8 +153,8 @@ fn a_failed_picture_keeps_the_earlier_ones() {
 fn a_redo_adds_an_attempt_and_the_old_one_can_come_back() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
-    let first = app.draw(&tale, 1, &at(1)).unwrap().attempt;
-    let second = app.draw(&tale, 1, &at(1)).unwrap().attempt;
+    let first = draw(&app, 1).unwrap().attempt;
+    let second = draw(&app, 1).unwrap().attempt;
     assert_eq!((first.number, second.number), (1, 2));
     assert_ne!(first.file, second.file);
     app.choose(&tale, 1, &at(1), 1).unwrap();
@@ -155,11 +169,11 @@ fn a_redo_adds_an_attempt_and_the_old_one_can_come_back() {
 fn the_booklet_waits_for_every_scene() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     let error = app.make(&tale, 1, PRINT).unwrap_err();
     assert_eq!(error.to_string(), "not drawn yet: scene 1, scene 3");
-    app.draw(&tale, 1, &at(1)).unwrap();
-    app.draw(&tale, 1, &at(3)).unwrap();
+    draw(&app, 1).unwrap();
+    draw(&app, 3).unwrap();
     let booklet = app.make(&tale, 1, PRINT).unwrap();
     assert_eq!(booklet.pages, 3);
     let lines: Vec<_> = booklet.document.lines().collect();
@@ -173,7 +187,7 @@ fn changed_words_are_reported_and_not_redrawn_by_themselves() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
     for scene in 1..=3 {
-        app.draw(&tale, 1, &at(scene)).unwrap();
+        draw(&app, scene).unwrap();
     }
     let mut changed = draft();
     changed.scenes[1].moment = "jumps".into();
@@ -183,7 +197,7 @@ fn changed_words_are_reported_and_not_redrawn_by_themselves() {
     assert!(plan.scenes.is_empty());
     assert_eq!(numbers(&plan.outdated), [2]);
     assert_eq!(numbers(&app.make(&tale, 1, PRINT).unwrap().outdated), [2]);
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     assert!(app.make(&tale, 1, PRINT).unwrap().outdated.is_empty());
 }
 
@@ -235,14 +249,18 @@ fn nothing_is_drawn_without_a_painter() {
         app.plan(&tale, 1, Selection::Missing).unwrap_err(),
         AppError::NoPainter
     );
-    assert_eq!(app.draw(&tale, 1, &at(1)).unwrap_err(), AppError::NoPainter);
+    let quote = QuoteId("any".into());
+    assert_eq!(
+        app.draw(&quote, &id("cue-1")).unwrap_err(),
+        AppError::NoPainter
+    );
 }
 
 #[test]
 fn by_hand_gets_the_same_prompt_and_sheets_as_a_painter() {
     let (app, painter) = app(PretendPainter::default());
     let tale = ready(&app);
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     let plan = app.prompts(&tale, 1, Selection::Missing).unwrap();
     let scenes: Vec<_> = plan.scenes.iter().map(|s| s.scene.number).collect();
     assert_eq!(scenes, [1, 3]);
@@ -276,7 +294,7 @@ fn by_hand_follows_the_rules_of_drawing() {
 fn a_picture_made_by_hand_is_a_new_chosen_attempt_that_can_go_out_of_date() {
     let (app, _) = app(PretendPainter::costing(50_400));
     let tale = ready(&app);
-    let drawn = app.draw(&tale, 1, &at(1)).unwrap().attempt;
+    let drawn = draw(&app, 1).unwrap().attempt;
     let made = app.accept(&tale, 1, &at(1), PNG.to_vec()).unwrap().attempt;
     assert_eq!((made.number, made.chosen), (2, true));
     assert_eq!((made.model.as_str(), made.cost), ("by hand", Cost::ZERO));
@@ -385,9 +403,9 @@ fn scenes_put_in_the_middle_or_moved_take_no_picture_from_another() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
     for scene in 1..=3 {
-        app.draw(&tale, 1, &at(scene)).unwrap();
+        draw(&app, scene).unwrap();
     }
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     app.choose(&tale, 1, &at(2), 1).unwrap();
     let before = app.library.attempts(&tale, 1).unwrap();
 
@@ -430,7 +448,7 @@ fn a_scene_taken_out_keeps_its_pictures_and_gets_them_back() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
     for scene in 1..=3 {
-        app.draw(&tale, 1, &at(scene)).unwrap();
+        draw(&app, scene).unwrap();
     }
     let attempts = app.library.attempts(&tale, 1).unwrap();
     let mut without = draft();
@@ -458,7 +476,7 @@ fn a_scene_taken_out_keeps_its_pictures_and_gets_them_back() {
 fn an_unclear_story_changes_nothing() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
-    app.draw(&tale, 1, &at(2)).unwrap();
+    draw(&app, 2).unwrap();
     let before = app.scenes(&tale, 1).unwrap();
     let mut changed = draft();
     changed.story.title = "Another title".into();
@@ -481,7 +499,7 @@ fn an_unclear_story_changes_nothing() {
 fn ids_written_into_the_file_later_keep_the_pictures() {
     let (app, _) = app(PretendPainter::default());
     let tale = ready(&app);
-    let drawn = app.draw(&tale, 1, &at(2)).unwrap().attempt;
+    let drawn = draw(&app, 2).unwrap().attempt;
     let mut named = draft();
     named.scenes[1].id = Some(id("the-run"));
     let told = app.import(named).unwrap();
@@ -496,7 +514,7 @@ fn the_words_go_in_the_booklet_and_never_make_a_picture_outdated() {
     let (app, painter) = app(PretendPainter::default());
     let tale = ready(&app);
     for scene in 1..=3 {
-        app.draw(&tale, 1, &at(scene)).unwrap();
+        draw(&app, scene).unwrap();
     }
     let mut told = draft();
     told.scenes[0].text = Some("Once.\n\n> la la\n\nTwice.".into());
@@ -517,7 +535,7 @@ fn the_words_go_in_the_booklet_and_never_make_a_picture_outdated() {
             .document
             .contains("blocks of words")
     );
-    app.draw(&tale, 1, &at(1)).unwrap();
+    draw(&app, 1).unwrap();
     assert!(!painter.requests()[3].prompt.contains("la la"));
 }
 
@@ -537,7 +555,7 @@ fn big_sheets_are_sent_smaller_and_stay_approved_and_whole() {
     heavy.sheets[0].1 = png(6_000_000);
     app.import(heavy.clone()).unwrap();
     approve(&app);
-    app.draw(&tale, 1, &at(1)).unwrap();
+    draw(&app, 1).unwrap();
     let sent = &painter.requests()[0].sheets[0];
     assert_eq!(sent.bytes.len(), painter.sheet_limit().bytes);
 
@@ -554,7 +572,7 @@ fn a_sheet_that_cannot_be_opened_is_never_sent() {
     bad.sheets[0].1 = image("broken");
     app.import(bad).unwrap();
     approve(&app);
-    let error = app.draw(&slug("tale"), 1, &at(1)).unwrap_err().to_string();
+    let error = draw(&app, 1).unwrap_err().to_string();
     assert!(error.contains("sheet for fox"), "{error}");
     assert!(error.contains("Nothing was sent"), "{error}");
     assert!(painter.requests().is_empty());

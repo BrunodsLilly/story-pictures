@@ -61,12 +61,6 @@ impl fmt::Display for SceneRef {
     }
 }
 
-impl From<SceneName> for SceneRef {
-    fn from(name: SceneName) -> Self {
-        Self::Id(name.id)
-    }
-}
-
 /// Both ways to point at a scene, to show which number is which.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneName {

@@ -5,6 +5,7 @@ mod by_hand;
 mod draw;
 mod import;
 mod key;
+mod quotes;
 mod scenes;
 mod sheets;
 #[cfg(test)]
@@ -21,6 +22,8 @@ use ports::{
     driving::{AppError, AppResult, NewPicture, Selection},
 };
 
+pub use quotes::Quotes;
+
 pub struct UseCases {
     pub library: Arc<dyn Library>,
     pub pictures: Arc<dyn PictureStore>,
@@ -29,6 +32,7 @@ pub struct UseCases {
     pub painter: Option<Arc<dyn Painter>>,
     pub renderer: Arc<dyn BookletRenderer>,
     pub keys: Arc<dyn KeyStore>,
+    pub quotes: Quotes,
 }
 
 /// Everything saved about one session.

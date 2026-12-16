@@ -7,6 +7,8 @@ use ports::driven::{PaintRequest, Painter, Painting, PortError, PortResult};
 #[derive(Default)]
 pub struct PretendPainter {
     cost: Cost,
+    /// Instead of `pretend`.
+    model: Option<&'static str>,
     fails_after: Option<usize>,
     requests: Mutex<Vec<PaintRequest>>,
 }
@@ -26,6 +28,12 @@ impl PretendPainter {
         }
     }
 
+    pub fn called(mut self, model: &'static str) -> Self {
+        self.model = Some(model);
+        self
+    }
+
+    /// Every request that arrived, also those that failed.
     pub fn requests(&self) -> Vec<PaintRequest> {
         self.requests.lock().expect("a test panicked").clone()
     }
@@ -33,7 +41,7 @@ impl PretendPainter {
 
 impl Painter for PretendPainter {
     fn model(&self) -> &str {
-        "pretend"
+        self.model.unwrap_or("pretend")
     }
 
     fn ready(&self) -> PortResult<()> {
@@ -53,10 +61,10 @@ impl Painter for PretendPainter {
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {
         let mut requests = self.requests.lock().expect("a test panicked");
-        if self.fails_after.is_some_and(|n| requests.len() >= n) {
+        requests.push(request.clone());
+        if self.fails_after.is_some_and(|n| requests.len() > n) {
             return Err(PortError::new("drawing", "the pretend painter gave up"));
         }
-        requests.push(request.clone());
         Ok(Painting {
             image: card(&request.prompt, request.sheets.len()),
             cost: self.cost,

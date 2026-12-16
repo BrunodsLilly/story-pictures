@@ -405,8 +405,9 @@ fn draw(
         writeln!(around.out, "Nothing drawn.")?;
         return Ok(());
     }
+    app.person.cost.accept_cost(&plan.quote, plan.cost)?;
     for (done, scene) in (1..).zip(plan.scenes) {
-        let new = app.draw.draw(story, session, &scene.into())?;
+        let new = app.draw.draw(&plan.quote, &scene.id)?;
         let attempt = new.attempt;
         let cost = match attempt.cost {
             Cost::ZERO => String::new(),

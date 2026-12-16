@@ -3,7 +3,7 @@
 Rust core with ports and adapters. Three apps will share it: command line (now), web (axum), iPhone (SwiftUI over UniFFI).
 
 ## Layout
-- `crates/` is the inside: `domain` (types, rules, matching scenes, reading the marks in the words), `prompts`, `ports` (`driving` and `driven` traits), `usecases` (implements driving by calling driven). No disk, network, processes or environment, and no outside crates except `thiserror`.
+- `crates/` is the inside: `domain` (types, rules, matching scenes, reading the marks in the words), `prompts`, `ports` (`driving` and `driven` traits), `person` (the driving ports only a person may use), `usecases` (implements driving by calling driven). No disk, network, processes or environment, and no outside crates except `thiserror`.
 - `adapters/driving/` calls driving ports and holds no logic: `cli` (binary `story`).
 - `adapters/driven/` implements driven ports: `sqlite`, `files`, `html` (one page for paper, one for a screen), `shrink` (smaller copies of pictures), `gemini` (Nano Banana 3 over HTTPS), `keychain` (the API key on a Mac), `fakes`. They never use each other.
 - `bootstrap` is the only crate that knows the driven adapters.
@@ -11,7 +11,13 @@ Rust core with ports and adapters. Three apps will share it: command line (now),
 
 Not built yet: `pacing`, and the plan, check and page-photo steps; then `web`, `ffi` and `ios/`. Crate names have no `story-` prefix, and none may be called `core`.
 
-Known gap: the use cases refuse unapproved sheets, but only `cli` asks for a yes to the cost. `DrawScenes::draw` spends without a plan having been shown. Close this before anything but a person at the command line can call it.
+## Only a person may spend or approve
+- `DrawScenes::draw` paints only what a person accepted the cost of, with `AcceptCost`. The yes holds for one quote: its scenes by id, and for each the prompt, the sheets, the painter and the price. If any of these is different when drawing, nothing is sent and a new quote is needed. Free pictures go the same way; a screen may then say yes without asking.
+- A yes pays for each scene once. It is used up just before the request is made, whatever comes of it, so a failed request always needs a new yes, even when it was surely free. A failure before that, such as a sheet that cannot be opened, leaves the yes standing.
+- Quotes live in memory, in `usecases::Quotes`, and end with the app. Keep one `App` running between the quote and the drawing: do not start one for each request.
+- `ApproveSheets::approve` names the picture the person looked at, and fails if the subject has another by now.
+- The ports in `person` (accept a cost, approve a sheet, store the key) are called only because a person acted. Everything in `ports::driving` is safe to hand to an agent as a tool; a new port that can spend, approve or touch the key belongs in `person`. The crate that will run the agent is to be called `agent`: `xtask` already limits it to `domain` and `ports`, so it cannot reach `person`. Never loosen that line, and never hand it `bootstrap::Person`.
+- `story draw --yes` and `story approve` count as the person's own word. The lock cannot tell who types, so do not give an agent a shell that can run `story`.
 
 ## Rules that must hold
 - Prompts come only from `prompts`, with descriptions word for word. Every scene is drawn from approved sheets, never from another scene.
@@ -24,7 +30,7 @@ Known gap: the use cases refuse unapproved sheets, but only `cli` asks for a yes
 - Save the picture file first, then its record. Never overwrite a picture: a redo is a new attempt.
 - Saved pictures and sheets are never made smaller. Copies are, when sent or put in a booklet, through the `Shrinker` port. The limit for a sheet is in `gemini`, those for booklets in `usecases::booklet`, and the reasons in the README.
 - The database stores picture names relative to the store, never full paths.
-- Show the cost before spending. Changed scenes are reported, never redrawn by themselves.
+- Show the cost before spending, from the `DrawPlan` itself and never from what an agent says about it. Changed scenes are reported, never redrawn by themselves.
 - Never retry a paid request automatically. An error message says whether the request may have been charged; only a failed connection or an HTTP error is sure to be free.
 - Pretend and real pictures live in separate libraries, and only `bootstrap` decides which: `--painter pretend` opens the pretend one, anything else the real one. Suggested commands carry `--painter pretend` when it was given.
 - No painter is assumed. Without `--painter` the use cases have none, so nothing can be spent.

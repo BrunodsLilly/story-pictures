@@ -7,14 +7,14 @@ use fakes::PretendPainter;
 use files::PictureFolder;
 use gemini::GeminiPainter;
 use html::HtmlRenderer;
-use person::{ApproveSheets, KeepKey};
+use person::{AcceptCost, ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult},
     driving::{DrawByHand, DrawScenes, ImportStory, MakeBooklet, ShowScenes, ShowSheets},
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
-use usecases::UseCases;
+use usecases::{Quotes, UseCases};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PainterChoice {
@@ -50,6 +50,7 @@ pub struct App {
 
 /// What only a person may do. Never give these to an agent.
 pub struct Person {
+    pub cost: Arc<dyn AcceptCost>,
     pub sheets: Arc<dyn ApproveSheets>,
     pub key: Arc<dyn KeepKey>,
 }
@@ -86,6 +87,7 @@ pub fn start(config: Config) -> PortResult<App> {
         painter,
         renderer: Arc::new(HtmlRenderer),
         keys: config.keys,
+        quotes: Quotes::default(),
     });
     Ok(App {
         import: app.clone(),
@@ -95,6 +97,7 @@ pub fn start(config: Config) -> PortResult<App> {
         by_hand: app.clone(),
         booklet: app.clone(),
         person: Person {
+            cost: app.clone(),
             sheets: app.clone(),
             key: app,
         },

@@ -17,6 +17,20 @@ pub enum AppError {
     NotDrawn(Vec<SceneName>),
     #[error("no painter was chosen")]
     NoPainter,
+    #[error(
+        "this drawing has no quote that can still be used: each one pays for each of its \
+         scenes once. Ask for a new quote. Nothing was sent"
+    )]
+    NotQuoted,
+    #[error("nobody has accepted the cost of this drawing yet. Nothing was sent")]
+    NotAccepted,
+    #[error("the quote was {quoted}, not {accepted}. Nothing was accepted")]
+    OtherCost { quoted: Cost, accepted: Cost },
+    #[error(
+        "the scene called {0} changed after its cost was accepted: its words, its sheets, the \
+         painter or the price. Ask for a new quote. Nothing was sent"
+    )]
+    QuoteOutOfDate(SceneId),
     #[error("the sheet for {subject} cannot be opened. Nothing was sent ({cause})")]
     UnusableSheet { subject: Slug, cause: PortError },
     #[error(
@@ -100,9 +114,16 @@ pub enum Selection {
     Scene(SceneRef),
 }
 
+/// Names one quote. Knowing it gives no right to spend: only a person can accept
+/// it, through the crate `person`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuoteId(pub String);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrawPlan {
+    pub quote: QuoteId,
     pub scenes: Vec<SceneName>,
+    /// For all the scenes together.
     pub cost: Cost,
     /// Scenes whose words changed after their chosen picture was drawn: the
     /// moment, its subjects or the style, not the app's own wording.
@@ -121,9 +142,13 @@ pub struct NewPicture {
 pub trait DrawScenes: Send + Sync {
     /// Checks every rule and that the painter is ready, and adds up the cost.
     /// Draws nothing. Like `draw`, fails if the app was started without a painter.
+    /// The quote holds while the app runs, and for exactly this work.
     fn plan(&self, story: &Slug, session: u32, selection: Selection) -> AppResult<DrawPlan>;
-    /// Draws one scene, so the caller can show progress between scenes.
-    fn draw(&self, story: &Slug, session: u32, scene: &SceneRef) -> AppResult<NewPicture>;
+    /// Draws one scene of a quote that a person accepted, so the caller can show
+    /// progress between scenes. Sends nothing if the quote was not accepted, does
+    /// not have the scene, or anything in it changed. Once a request is made, the
+    /// yes to that scene is used up, even if the request fails.
+    fn draw(&self, quote: &QuoteId, scene: &SceneId) -> AppResult<NewPicture>;
     /// Returns the scene whose picture it is.
     fn choose(
         &self,

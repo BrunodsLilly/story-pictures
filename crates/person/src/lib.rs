@@ -3,8 +3,16 @@
 //! `xtask` keeps this crate, and those that could hand these ports on, out of it.
 //! A screen calls them when the person acts, never because an agent asked.
 
-use domain::{PictureName, Slug};
-use ports::driving::AppResult;
+use domain::{Cost, PictureName, Slug};
+use ports::driving::{AppResult, QuoteId};
+
+pub trait AcceptCost: Send + Sync {
+    /// Says yes to a quote from `DrawScenes::plan`, so that each of its scenes may
+    /// be drawn once. `cost` is the price the person saw; another than the quoted
+    /// one is refused. A free quote needs a yes too, which a screen may give
+    /// without asking.
+    fn accept_cost(&self, quote: &QuoteId, cost: Cost) -> AppResult<()>;
+}
 
 pub trait ApproveSheets: Send + Sync {
     /// Approves the picture the person looked at. If another has taken its place
