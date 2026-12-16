@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Mutex};
 use domain::Cost;
 use ports::{
     driven::{PortError, PortResult, ThinkError, Thinker},
-    thinking::{ModelTurn, Stop, ThinkRequest, Thought, ToolCall, Value},
+    thinking::{Charge, ModelTurn, Stop, ThinkRequest, Thought, ToolCall, Value},
 };
 
 /// What a [`ScriptedThinker`] answers to one request.
@@ -21,8 +21,8 @@ pub enum Line {
 /// Gives prepared answers, one for each request, and remembers the requests.
 /// After the last one it fails.
 pub struct ScriptedThinker {
-    most: Cost,
-    cost: Cost,
+    most: Charge,
+    charge: Charge,
     lines: Mutex<VecDeque<Line>>,
     requests: Mutex<Vec<ThinkRequest>>,
 }
@@ -30,8 +30,8 @@ pub struct ScriptedThinker {
 impl ScriptedThinker {
     pub fn new(lines: Vec<Line>) -> Self {
         Self {
-            most: Cost::ZERO,
-            cost: Cost::ZERO,
+            most: Charge::Money(Cost::ZERO),
+            charge: Charge::Money(Cost::ZERO),
             lines: Mutex::new(lines.into()),
             requests: Mutex::default(),
         }
@@ -39,7 +39,19 @@ impl ScriptedThinker {
 
     /// Each answer costs this, and says beforehand that it may cost `most`.
     pub fn costing(mut self, cost: Cost, most: Cost) -> Self {
-        (self.cost, self.most) = (cost, most);
+        (self.charge, self.most) = (Charge::Money(cost), Charge::Money(most));
+        self
+    }
+
+    /// Answers are covered by a plan, as far as it knows beforehand.
+    pub fn on_a_plan(mut self) -> Self {
+        (self.charge, self.most) = (Charge::Plan, Charge::Plan);
+        self
+    }
+
+    /// Each answer turns out to be charged like this, whatever it said before.
+    pub fn charging(mut self, charge: Charge) -> Self {
+        self.charge = charge;
         self
     }
 
@@ -58,7 +70,7 @@ impl Thinker for ScriptedThinker {
         Ok(())
     }
 
-    fn most(&self, _request: &ThinkRequest) -> Cost {
+    fn most(&self, _request: &ThinkRequest) -> Charge {
         self.most
     }
 
@@ -89,7 +101,7 @@ impl Thinker for ScriptedThinker {
                 original: format!("turn {number}"),
             },
             stop,
-            cost: self.cost,
+            charge: self.charge,
         })
     }
 }
@@ -102,24 +114,30 @@ mod tests {
 
     #[test]
     fn the_scripted_thinker_meets_the_contract() {
-        for (cost, most) in [(0, 0), (20, 100)] {
-            ports::contract::thinker(&|replies| {
-                let lines = replies.into_iter().map(|reply| match reply {
-                    Reply::Says(text) => Line::Says(text),
-                    Reply::Calls(calls) => {
-                        Line::Calls(calls.into_iter().map(|c| ("count", c.input)).collect())
-                    }
-                    Reply::CutOff => Line::Stops(Stop::CutOff),
-                    Reply::Refuses => Line::Stops(Stop::Refused("no".into())),
-                    Reply::BadCall => Line::Stops(Stop::BadCall("no".into())),
-                    Reply::Lost => {
-                        let lost = PortError::new("thinking", "the line broke");
-                        Line::Fails(ThinkError::MaybeCharged(lost))
-                    }
-                });
-                let thinker = ScriptedThinker::new(lines.collect());
-                Box::new(thinker.costing(Cost::micros(cost), Cost::micros(most)))
+        let paid = |cost, most| {
+            move |thinker: ScriptedThinker| thinker.costing(Cost::micros(cost), Cost::micros(most))
+        };
+        meets_the_contract(paid(0, 0));
+        meets_the_contract(paid(20, 100));
+        meets_the_contract(ScriptedThinker::on_a_plan);
+    }
+
+    fn meets_the_contract(priced: impl Fn(ScriptedThinker) -> ScriptedThinker) {
+        ports::contract::thinker(&|replies| {
+            let lines = replies.into_iter().map(|reply| match reply {
+                Reply::Says(text) => Line::Says(text),
+                Reply::Calls(calls) => {
+                    Line::Calls(calls.into_iter().map(|c| ("count", c.input)).collect())
+                }
+                Reply::CutOff => Line::Stops(Stop::CutOff),
+                Reply::Refuses => Line::Stops(Stop::Refused("no".into())),
+                Reply::BadCall => Line::Stops(Stop::BadCall("no".into())),
+                Reply::Lost => {
+                    let lost = PortError::new("thinking", "the line broke");
+                    Line::Fails(ThinkError::MaybeCharged(lost))
+                }
             });
-        }
+            Box::new(priced(ScriptedThinker::new(lines.collect())))
+        });
     }
 }

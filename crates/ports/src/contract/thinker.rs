@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use crate::{
     driven::{ThinkError, Thinker},
-    thinking::{Field, Shape, Stop, ThinkRequest, Tool, ToolCall, ToolResult, Turn, Value},
+    thinking::{Charge, Field, Shape, Stop, ThinkRequest, Tool, ToolCall, ToolResult, Turn, Value},
 };
 
 /// What the model behind an adapter is made to do, once for each request.
@@ -167,13 +167,20 @@ fn says_the_most_it_can_cost(start: &dyn Fn(Vec<Reply>) -> Box<dyn Thinker>) {
         let thinker = start(vec![reply]);
         let request = request("Count.");
         let most = thinker.most(&request);
-        assert!(thinker.think(&request).unwrap().cost <= most);
+        match (thinker.think(&request).unwrap().charge, most) {
+            (Charge::Money(cost), Charge::Money(most)) => assert!(cost <= most),
+            (charge, most) => assert_eq!(charge, most),
+        }
     }
     let thinker = start(vec![]);
     let small = request("Count.");
     let long = request(&"Count them all. ".repeat(1_000));
     let mut wordy = small.clone();
     wordy.most_output *= 10;
-    let most = thinker.most(&small);
-    assert!(thinker.most(&long) >= most && thinker.most(&wordy) >= most);
+    for larger in [&long, &wordy] {
+        match (thinker.most(&small), thinker.most(larger)) {
+            (Charge::Money(small), Charge::Money(larger)) => assert!(small <= larger),
+            (small, larger) => assert_eq!(small, larger),
+        }
+    }
 }

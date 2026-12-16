@@ -5,7 +5,7 @@ use domain::{
     Sheet, SizeLimit, Slug, Story,
 };
 
-use crate::thinking::{ThinkRequest, Thought};
+use crate::thinking::{Charge, ThinkRequest, Thought};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{0}")]
@@ -61,15 +61,16 @@ pub enum ThinkError {
 /// A language model that can use tools.
 pub trait Thinker: Send + Sync {
     fn model(&self) -> &str;
-    /// Fails if it could not think at all, such as when it has no key. Sends
-    /// nothing and costs nothing.
+    /// Fails if it could not think at all, and says why: it has no key, nobody is
+    /// signed in, its program is missing, or it does not exist on this device.
+    /// Sends nothing and costs nothing.
     fn ready(&self) -> PortResult<()>;
     /// What the answer can cost at the very most: no real one may cost more. The
-    /// spending limit rests on this, so when in doubt it is too high. Sends
-    /// nothing.
-    fn most(&self, request: &ThinkRequest) -> Cost;
+    /// spending limit rests on this, so when in doubt it is too high, and it is a
+    /// plan only if nothing can be billed beside the plan. Sends nothing.
+    fn most(&self, request: &ThinkRequest) -> Charge;
     /// Asks once, for one turn. Never tries again by itself, because the first
-    /// try may have been charged.
+    /// try may have been charged. A plan that is used up is a failure.
     fn think(&self, request: &ThinkRequest) -> Result<Thought, ThinkError>;
 }
 

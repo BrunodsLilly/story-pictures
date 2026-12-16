@@ -1,8 +1,12 @@
 //! What the app and a language model say to each other, in no provider's terms.
-//! Checked on 2026-12-16 against how tools work in Google's Interactions API and
-//! Anthropic's Messages API, so that either can stand behind [`Thinker`]:
-//! <https://ai.google.dev/gemini-api/docs/function-calling> and
-//! <https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>
+//! Checked on 2026-12-16 against three ways to reach one, so that any of them can
+//! stand behind [`Thinker`]: Google's Interactions API, Anthropic's Messages API,
+//! and a program on this computer that the person signed in to with a plan, which
+//! has no key, no price for each request and no tools of ours, only a shape for
+//! its answer:
+//! <https://ai.google.dev/gemini-api/docs/function-calling>,
+//! <https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls>,
+//! <https://code.claude.com/docs/en/headless>
 //!
 //! [`Thinker`]: crate::driven::Thinker
 
@@ -61,7 +65,8 @@ pub struct Tool {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolCall {
-    /// Ties the result to the call. Different for each call in a conversation.
+    /// Ties the result to the call. Different for each call in a conversation. An
+    /// adapter makes one up if its provider has none.
     pub id: String,
     pub name: String,
     pub input: Value,
@@ -104,8 +109,19 @@ pub struct ThinkRequest {
     /// The whole conversation, oldest first. It only ever grows at the end:
     /// providers may refuse one whose earlier turns changed.
     pub turns: Vec<Turn>,
-    /// The most tokens the model may write, its hidden thinking included.
+    /// The most tokens the model may write, its hidden thinking included. Binding
+    /// for a provider that is paid by the token.
     pub most_output: u32,
+}
+
+/// What an answer takes from the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Charge {
+    /// Billed for this request. Zero only for a pretend model.
+    Money(Cost),
+    /// Taken from a plan that the person already pays for. There is no price, but
+    /// it is not free either: the plan has limits, and other things need it too.
+    Plan,
 }
 
 /// Why the model stopped.
@@ -129,5 +145,5 @@ pub struct Thought {
     /// After any other stop it is incomplete, has no calls and is left out.
     pub turn: ModelTurn,
     pub stop: Stop,
-    pub cost: Cost,
+    pub charge: Charge,
 }
