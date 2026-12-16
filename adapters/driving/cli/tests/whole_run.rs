@@ -1,8 +1,9 @@
 //! Runs the real command on the example story, from file to booklet.
 
 use std::{
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
 };
 
 struct Run {
@@ -31,6 +32,25 @@ impl Run {
 
     fn pretend(&self, args: &[&str]) -> String {
         self.ok(&[&["--painter", "pretend"], args].concat())
+    }
+
+    /// With these lines typed at its questions.
+    fn typing(&self, args: &[&str], typed: &str) -> String {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_story"))
+            .current_dir(self.dir.path())
+            .env("STORY_HOME", self.dir.path().join("home"))
+            .args(["--painter", "pretend"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = command.stdin.take().unwrap();
+        input.write_all(typed.as_bytes()).unwrap();
+        drop(input);
+        let out = command.wait_with_output().unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
     }
 
     fn fails(&self, args: &[&str]) -> String {
@@ -298,4 +318,46 @@ fn sheets_are_drawn_by_a_command_of_their_own() {
     assert!(told.contains("birch-wood-2.svg"), "{told}");
     let refused = run.fails(&["--painter", "pretend", "draw", "lantern-fox", "1"]);
     assert!(refused.contains("birch-wood is not approved"), "{refused}");
+}
+
+const TEXT: &str = "Fen the fox woke under the old oak. She stretched, and she yawned.\n\n\
+    \"Good morning,\" said Odile the owl. They went to the river. The water was *cold*.\n";
+
+#[test]
+fn a_plain_text_becomes_a_booklet_for_free() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    let file = run.dir.path().join("Fen & Odile.txt");
+    std::fs::write(&file, TEXT).unwrap();
+    let file = file.to_str().unwrap();
+    let refused = run.fails(&["make", file]);
+    assert!(refused.contains("--thinker gemini"), "{refused}");
+    let refused = run.fails(&["--painter", "gemini", "make", file, "--thinker", "pretend"]);
+    assert!(refused.contains("use the pretend painter"), "{refused}");
+
+    let make = ["make", file, "--thinker", "pretend", "--words", "12"];
+    // Nobody answers, so it stops at the sheet.
+    let told = run.pretend(&make);
+    assert!(
+        told.contains("The model says:\n  | I only pretend"),
+        "{told}"
+    );
+    assert!(told.contains(": 3 pictures for 28 words"), "{told}");
+    assert!(told.contains("[1/1] sheet for Someone: /"), "{told}");
+    assert!(told.contains("Approve this picture?"), "{told}");
+    assert!(told.contains("Run the same command to go on."), "{told}");
+
+    let told = run.typing(&make, "no\na blue hat\ny\n");
+    assert!(!told.contains("cost"), "{told}");
+    assert!(told.contains("coat; a blue hat"), "{told}");
+    assert!(told.contains("[3/3] scene 3"), "{told}");
+    assert!(told.contains("fen-odile-1.html"), "{told}");
+    for name in ["fen-odile-1.html", "fen-odile-1-screen.html"] {
+        let page = std::fs::read_to_string(run.dir.path().join(name)).unwrap();
+        assert!(page.contains("They went to the river."), "{name}");
+    }
+    // The plain commands work on the same story.
+    let told = run.pretend(&["scenes", "fen-odile", "1"]);
+    assert!(told.contains("attempt 1/1"), "{told}");
 }

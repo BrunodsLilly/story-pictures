@@ -3,16 +3,18 @@
 
 use std::{path::PathBuf, sync::Arc};
 
+use agent::{Agent, Runs};
 use domain::Provider;
-use fakes::PretendPainter;
+use fakes::{PretendPainter, PretendThinker};
 use files::PictureFolder;
-use gemini::GeminiPainter;
+use gemini::{GeminiPainter, GeminiThinker};
 use html::HtmlRenderer;
-use person::{AcceptCost, ApproveSheets, KeepKey};
+use person::{AcceptCost, AllowThinking, ApproveSheets, KeepKey};
 use ports::{
-    driven::{KeyStore, Painter, PortError, PortResult},
+    driven::{KeyStore, Painter, PortError, PortResult, Thinker},
     driving::{
-        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBooklet, ShowScenes, ShowSheets,
+        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBook, MakeBooklet, ShowScenes,
+        ShowSheets,
     },
 };
 use shrink::JpegShrinker;
@@ -24,6 +26,16 @@ pub enum PainterChoice {
     /// Placeholder pictures. Free, and needs no key.
     Pretend,
     /// Google's Nano Banana 3. Paid, and needs a key.
+    Gemini,
+}
+
+/// Who reads a text and plans its pictures. Chosen apart from who draws, so the
+/// two can come from different providers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThinkerChoice {
+    /// Only counts words. Free, and needs no key.
+    Pretend,
+    /// Google's Gemini 4 Hydrogen. Paid, and needs a key.
     Gemini,
 }
 
@@ -46,9 +58,11 @@ pub struct Config {
     pub home: PathBuf,
     /// Without one, the real library opens but nothing can be drawn.
     pub painter: Option<PainterChoice>,
+    /// Without one, everything works but the agent.
+    pub thinker: Option<ThinkerChoice>,
     /// Where API keys are kept: [`keychain`] on a Mac.
     pub keys: Arc<dyn KeyStore>,
-    /// Draw through this address instead of Google's, for tests.
+    /// Draw and think through this address instead of Google's, for tests.
     pub gemini_url: Option<String>,
 }
 
@@ -61,6 +75,8 @@ pub struct App {
     pub draw_sheets: Arc<dyn DrawSheets>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
+    /// Makes a whole book from a text, with the person's yes at each stop.
+    pub agent: Arc<dyn MakeBook>,
     pub person: Person,
     /// Where pictures are kept, for showing a path to the user.
     pub pictures: PathBuf,
@@ -69,6 +85,7 @@ pub struct App {
 /// What only a person may do. Never give these to an agent.
 pub struct Person {
     pub cost: Arc<dyn AcceptCost>,
+    pub thinking: Arc<dyn AllowThinking>,
     pub sheets: Arc<dyn ApproveSheets>,
     pub key: Arc<dyn KeepKey>,
 }
@@ -79,7 +96,26 @@ pub fn keychain() -> Arc<dyn KeyStore> {
     Arc::new(keychain::Keychain)
 }
 
+/// Fails if a choice cannot work here, such as a provider that exists only on
+/// another kind of device.
 pub fn start(config: Config) -> PortResult<App> {
+    let thinker: Option<Arc<dyn Thinker>> = match config.thinker {
+        None => None,
+        Some(ThinkerChoice::Pretend) => {
+            if config.painter.is_some_and(|p| p != PainterChoice::Pretend) {
+                let why = "a pretend plan is not worth real pictures: use the pretend painter";
+                return Err(PortError::new("starting", why));
+            }
+            Some(Arc::new(PretendThinker))
+        }
+        Some(ThinkerChoice::Gemini) => {
+            let thinker = GeminiThinker::new(config.keys.clone());
+            Some(Arc::new(match &config.gemini_url {
+                Some(url) => thinker.at(url),
+                None => thinker,
+            }))
+        }
+    };
     // Pretend pictures get their own library, so they never count as drawn in the real one.
     let (home, painter): (PathBuf, Option<Arc<dyn Painter>>) = match config.painter {
         None => (config.home, None),
@@ -105,11 +141,22 @@ pub fn start(config: Config) -> PortResult<App> {
         painter,
         renderer: Arc::new(HtmlRenderer),
         keys: config.keys,
-        thinker: None,
+        thinker,
         quotes: Quotes::default(),
         budgets: Budgets::default(),
     });
+    let agent = Agent {
+        think: app.clone(),
+        plan: app.clone(),
+        scenes: app.clone(),
+        sheets: app.clone(),
+        draw: app.clone(),
+        draw_sheets: app.clone(),
+        booklet: app.clone(),
+        runs: Runs::default(),
+    };
     Ok(App {
+        agent: Arc::new(agent),
         import: app.clone(),
         scenes: app.clone(),
         sheets: app.clone(),
@@ -119,6 +166,7 @@ pub fn start(config: Config) -> PortResult<App> {
         booklet: app.clone(),
         person: Person {
             cost: app.clone(),
+            thinking: app.clone(),
             sheets: app.clone(),
             key: app,
         },

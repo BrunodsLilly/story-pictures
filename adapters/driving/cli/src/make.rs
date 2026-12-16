@@ -1,0 +1,444 @@
+//! `story make`: shows each step of the agent and passes on what the person
+//! answers.
+
+use std::{error::Error, fs, io, path::PathBuf};
+
+use bootstrap::{App, ThinkerChoice};
+use clap::{Args, ValueEnum};
+use domain::{Cost, Slug, SubjectKind};
+use ports::driving::{
+    AppError, BookPlan, BookText, Drawings, Price, RunId, Step, ThinkingAsk, ThinkingLimit,
+};
+
+use crate::{
+    PainterName, Surroundings, booklet_paths, paid, pretend_note, read_answer, save_booklets,
+    warn_outdated,
+};
+
+#[derive(Args)]
+pub struct Make {
+    /// The text, as plain text. Its words are printed exactly as they are
+    file: PathBuf,
+    /// Who reads the text and plans the pictures
+    #[arg(long, value_enum)]
+    thinker: Option<ThinkerName>,
+    /// About how many words go with each picture
+    #[arg(long, default_value_t = 40)]
+    words: u32,
+    /// The story's short name (default: from the file's name)
+    #[arg(long)]
+    story: Option<String>,
+    /// Which sitting of the story this text is
+    #[arg(long, default_value_t = 1)]
+    session: u32,
+    /// Where to save the booklet to print (default: <story>-<session>.html here).
+    /// The one for a screen goes beside it, with `-screen` in its name
+    #[arg(long)]
+    out: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ThinkerName {
+    /// A free stand-in that only counts words
+    Pretend,
+    /// Google's Gemini 4 Hydrogen, paid for with your API key
+    Gemini,
+}
+
+impl Make {
+    pub fn thinker(&self) -> Option<ThinkerChoice> {
+        self.thinker.map(|name| match name {
+            ThinkerName::Pretend => ThinkerChoice::Pretend,
+            ThinkerName::Gemini => ThinkerChoice::Gemini,
+        })
+    }
+
+    fn text(&self) -> Result<BookText, Box<dyn Error>> {
+        let named = |why: &str| format!("{}: {why}", self.file.display());
+        let bytes = fs::read(&self.file).map_err(|e| named(&e.to_string()))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| named("this is not plain text. Save it as plain text (UTF-8) first"))?;
+        let name = match &self.story {
+            Some(name) => name.clone(),
+            None => short(&self.file.file_stem().unwrap_or_default().to_string_lossy()),
+        };
+        let story = Slug::parse(&name)
+            .map_err(|e| format!("{e}. Give the story a short name with --story"))?;
+        Ok(BookText {
+            story,
+            session: self.session,
+            // A mark that some programs put in front. It is not a word.
+            text: text.trim_start_matches('\u{feff}').to_owned(),
+            pace: self.words,
+        })
+    }
+}
+
+/// `The Fox, part 2` becomes `the-fox-part-2`.
+fn short(name: &str) -> String {
+    let words = name.split(|c: char| !c.is_ascii_alphanumeric());
+    let words: Vec<_> = words.filter(|w| !w.is_empty()).collect();
+    words.join("-").to_ascii_lowercase()
+}
+
+const WHO_MAKES: &str = "say who thinks and who draws:
+  --thinker pretend   free, but only counts words
+  --thinker gemini    Google's Gemini 4 Hydrogen, paid for with your API key
+  --painter pretend   free placeholder cards, in their own library
+  --painter gemini    Google's Nano Banana 3, paid for with your API key
+Nothing is spent before you say yes to a price or a limit";
+
+const STOPPED: &str = "Stopped. Everything that was made is kept. Run the same command to go on.";
+
+const APPROVE: &str = "Approve this picture? [y, o to open it, what to change, or Return to stop]";
+
+/// Where the next step comes from, and where to show it.
+struct Talk<'a, 'b> {
+    app: &'a App,
+    run: RunId,
+    around: &'a mut Surroundings<'b>,
+    painter: Option<PainterName>,
+}
+
+/// What a person typed at a stop.
+enum Answer {
+    Yes,
+    /// Nothing at all, or the input has ended.
+    Stop,
+    Words(String),
+}
+
+pub fn make(
+    app: &App,
+    around: &mut Surroundings<'_>,
+    painter: Option<PainterName>,
+    order: Make,
+) -> Result<(), Box<dyn Error>> {
+    if painter.is_none() || order.thinker.is_none() {
+        return Err(WHO_MAKES.into());
+    }
+    let text = order.text()?;
+    let (story, session) = (text.story.clone(), text.session);
+    let run = app.agent.start(text)?;
+    let (print, screen) = booklet_paths(order.out, &story, session);
+    let mut talk = Talk {
+        app,
+        run,
+        around,
+        painter,
+    };
+    loop {
+        let go_on = match app.agent.next(&talk.run)? {
+            Step::Thinking => talk.line("Thinking. This can take a minute or two.")?,
+            Step::Planned(plan) => talk.plan(&plan)?,
+            Step::Said(words) => talk.model(&words)?,
+            Step::SheetDrawn {
+                name,
+                new,
+                done,
+                total,
+            } => {
+                let path = app.pictures.join(new.sheet.file.as_str());
+                let cost = paid(new.cost);
+                talk.line(&format!(
+                    "[{done}/{total}] sheet for {name}{cost}: {}",
+                    path.display()
+                ))?
+            }
+            Step::PictureDrawn { new, done, total } => {
+                let path = app.pictures.join(new.attempt.file.as_str());
+                let cost = paid(new.attempt.cost);
+                talk.line(&format!(
+                    "[{done}/{total}] {}{cost}: {}",
+                    new.scene,
+                    path.display()
+                ))?
+            }
+            Step::AllowThinking(ask) => talk.allow(&ask)?,
+            Step::Question(question) => {
+                talk.model(&question)?;
+                talk.ask_for_words("Your answer (Return alone stops):")?
+            }
+            Step::Price(price) => talk.price(&price)?,
+            Step::LookAtSheet { subject, file } => {
+                let path = app.pictures.join(file.as_str());
+                talk.line(&format!(
+                    "\nThe sheet for {}: {}\n  {}",
+                    subject.name,
+                    path.display(),
+                    subject.description
+                ))?;
+                loop {
+                    match talk.ask(APPROVE)? {
+                        Answer::Words(word) if word == "o" => {
+                            if let Err(e) = (talk.around.open)(&path) {
+                                talk.line(&format!("It would not open: {e}"))?;
+                            }
+                        }
+                        Answer::Yes => {
+                            app.person.sheets.approve(&story, &subject.slug, &file)?;
+                            break talk.line("Approved.")?;
+                        }
+                        other => break talk.pass_on(other)?,
+                    }
+                }
+            }
+            Step::Trouble(why) => {
+                talk.line(&format!("\nIt stopped: {why}."))?;
+                match talk.ask("Try again? [y, what to change, or Return to stop]")? {
+                    Answer::Yes => {
+                        app.agent.again(&talk.run)?;
+                        true
+                    }
+                    other => talk.pass_on(other)?,
+                }
+            }
+            Step::Finished(book) => {
+                warn_outdated(&book.print.outdated, painter, &story, session);
+                talk.line("")?;
+                save_booklets(
+                    talk.around,
+                    [(&print, &book.print), (&screen, &book.screen)],
+                )?;
+                if book.thinking.spent > Cost::ZERO {
+                    talk.line(&format!(
+                        "Thinking cost {} in this run.",
+                        book.thinking.spent
+                    ))?;
+                }
+                if !talk.ask_for_words("Anything to change? (Return alone finishes):")? {
+                    return Ok(());
+                }
+                true
+            }
+        };
+        if !go_on {
+            talk.line(STOPPED)?;
+            return Ok(());
+        }
+    }
+}
+
+// Each returns whether to go on.
+impl Talk<'_, '_> {
+    fn line(&mut self, text: &str) -> io::Result<bool> {
+        writeln!(self.around.out, "{text}")?;
+        Ok(true)
+    }
+
+    /// Marks the model's words on every line, so they cannot pass for ours.
+    fn model(&mut self, words: &str) -> io::Result<bool> {
+        writeln!(self.around.out, "\nThe model says:")?;
+        for line in words.lines() {
+            writeln!(self.around.out, "  | {line}")?;
+        }
+        Ok(true)
+    }
+
+    fn ask(&mut self, question: &str) -> io::Result<Answer> {
+        loop {
+            let answer = read_answer(self.around, question)?;
+            return Ok(match answer.as_str() {
+                "" => Answer::Stop,
+                "y" | "Y" | "yes" => Answer::Yes,
+                "n" | "N" | "no" => {
+                    self.line("Then say what to change, or press Return to stop.")?;
+                    continue;
+                }
+                _ => Answer::Words(answer),
+            });
+        }
+    }
+
+    /// For an answer that is no yes.
+    fn pass_on(&mut self, answer: Answer) -> Result<bool, AppError> {
+        match answer {
+            Answer::Words(words) => self.app.agent.say(&self.run, &words).map(|()| true),
+            Answer::Yes | Answer::Stop => Ok(false),
+        }
+    }
+
+    /// Every answer but none goes to the agent, also `y`.
+    fn ask_for_words(&mut self, question: &str) -> Result<bool, Box<dyn Error>> {
+        let words = read_answer(self.around, question)?;
+        if words.is_empty() {
+            return Ok(false);
+        }
+        Ok(self.pass_on(Answer::Words(words))?)
+    }
+
+    fn plan(&mut self, plan: &BookPlan) -> io::Result<bool> {
+        let out = &mut self.around.out;
+        let words: usize = plan.scenes.iter().map(|s| s.words).sum();
+        let pictures = plan.scenes.len();
+        writeln!(
+            out,
+            "\n{}: {pictures} pictures for {words} words",
+            plan.title
+        )?;
+        writeln!(out, "Style: {}\n", plan.style)?;
+        for subject in &plan.subjects {
+            let kind = match subject.kind {
+                SubjectKind::Character => "character",
+                SubjectKind::Place => "place",
+                SubjectKind::Thing => "thing",
+            };
+            writeln!(out, "  {} ({kind}): {}", subject.name, subject.description)?;
+        }
+        writeln!(out)?;
+        for placed in &plan.scenes {
+            let scene = &placed.scene;
+            writeln!(
+                out,
+                "{:>3}  {:>3} words  {}",
+                scene.number, placed.words, scene.moment
+            )?;
+        }
+        writeln!(out)?;
+        Ok(true)
+    }
+
+    fn price(&mut self, price: &Price) -> Result<bool, Box<dyn Error>> {
+        let Price {
+            cost,
+            drawings,
+            pictures,
+            ..
+        } = price;
+        let note = pretend_note(self.painter);
+        let what = match drawings {
+            Drawings::Sheets(subjects) => {
+                let names: Vec<_> = subjects.iter().map(|s| s.name.as_str()).collect();
+                format!(
+                    "Reference sheets to draw: {}. About {cost}.{note} The {pictures} pictures of \
+                     the book come after them, with a price of their own.",
+                    names.join(", ")
+                )
+            }
+            Drawings::Pictures(scenes) => {
+                let numbers: Vec<_> = scenes.iter().map(|s| s.number.to_string()).collect();
+                format!(
+                    "Pictures to draw: {} of {pictures}. About {cost}.{note}\nThese: {}.",
+                    scenes.len(),
+                    numbers.join(", ")
+                )
+            }
+        };
+        self.line(&what)?;
+        // Nothing to pay, so nothing to ask: as in `story draw`.
+        let answer = if *cost == Cost::ZERO {
+            Answer::Yes
+        } else {
+            self.ask("Go ahead? [y, what to change, or Return to stop]")?
+        };
+        if let Answer::Yes = answer {
+            self.app.person.cost.accept_cost(&price.quote, *cost)?;
+            return Ok(true);
+        }
+        Ok(self.pass_on(answer)?)
+    }
+
+    fn allow(&mut self, ask: &ThinkingAsk) -> Result<bool, Box<dyn Error>> {
+        let allow = |talk: &Self, limit| talk.app.person.thinking.allow(&talk.run, limit);
+        match ask {
+            ThinkingAsk::Money {
+                model,
+                spent,
+                allowed,
+                suggested,
+            } => {
+                if *suggested == Cost::ZERO {
+                    allow(self, ThinkingLimit::UpTo(Cost::ZERO))?;
+                    return Ok(true);
+                }
+                if *allowed == Cost::ZERO {
+                    self.line(&format!(
+                        "\n{model} reads and plans, and each answer costs money. It stops before \
+                         it could pass your limit. Pictures have their own price later."
+                    ))?;
+                } else {
+                    self.line(&format!(
+                        "\n{model} has spent {spent} of {allowed}, and its next answer could \
+                         pass that."
+                    ))?;
+                }
+                let question = format!(
+                    "Allow up to {suggested} in all for thinking in this run? [y, another amount, \
+                     or Return to stop]"
+                );
+                let limit = loop {
+                    match self.ask(&question)? {
+                        Answer::Yes => break *suggested,
+                        Answer::Stop => return Ok(false),
+                        Answer::Words(words) => match dollars(&words) {
+                            Some(amount) => break amount,
+                            None => self.line("Type an amount in dollars, such as 1.50.")?,
+                        },
+                    };
+                };
+                allow(self, ThinkingLimit::UpTo(limit))?;
+                Ok(self.line(&format!("Up to {limit} for thinking."))?)
+            }
+            ThinkingAsk::Plan { model, billed } => {
+                if *billed > Cost::ZERO {
+                    self.line(&format!(
+                        "\n{model} was to be covered by your plan, but {billed} was charged."
+                    ))?;
+                }
+                self.line(&format!(
+                    "\n{model} reads and plans on the plan you already pay for, and uses up some \
+                     of its limits."
+                ))?;
+                loop {
+                    match self.ask("Use your plan for this run? [y, or Return to stop]")? {
+                        Answer::Yes => break,
+                        Answer::Stop => return Ok(false),
+                        Answer::Words(_) => self.line("Type y, or press Return to stop.")?,
+                    };
+                }
+                allow(self, ThinkingLimit::OnPlan)?;
+                Ok(true)
+            }
+        }
+    }
+}
+
+/// `2`, `2.5` or `$2.50`.
+fn dollars(text: &str) -> Option<Cost> {
+    let text = text.trim().trim_start_matches('$');
+    let (whole, part) = text.split_once('.').unwrap_or((text, ""));
+    let digits = |s: &str| s.chars().all(|c| c.is_ascii_digit());
+    if whole.is_empty() || whole.len() > 3 || part.len() > 2 || !digits(whole) || !digits(part) {
+        return None;
+    }
+    let whole: u64 = whole.parse().ok()?;
+    let cents: u64 = format!("{part:0<2}").parse().ok()?;
+    Some(Cost::micros(whole * 1_000_000 + cents * 10_000))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_amount_is_dollars_with_at_most_two_decimals() {
+        for (text, micros) in [
+            ("2", 2_000_000),
+            ("$2.5", 2_500_000),
+            ("0.75", 750_000),
+            ("0", 0),
+        ] {
+            assert_eq!(dollars(text), Some(Cost::micros(micros)), "{text}");
+        }
+        for text in ["", "$", "-1", "1,50", "1.505", "1000", "two", ".5", "1e3"] {
+            assert_eq!(dollars(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_short_name_comes_from_the_file() {
+        assert_eq!(short("The Fox, part 2"), "the-fox-part-2");
+        assert_eq!(short("été"), "t");
+        assert_eq!(short("…"), "");
+    }
+}

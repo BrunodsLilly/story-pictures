@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use fakes::MemoryKeys;
-use gemini::stand_in::{Answer, StandIn};
+use gemini::stand_in::{Answer, StandIn, calls, picture_reply, says};
 
 use super::*;
 
@@ -36,6 +36,7 @@ impl Desk {
                 out: &mut out,
                 input: &mut typed.as_bytes(),
                 ask_secret: &|_| Ok(typed.to_owned()),
+                open: &|picture| fs::metadata(picture).map(|_| ()),
                 keys: self.keys.clone(),
                 gemini_url: Some(self.google.url().to_owned()),
             },
@@ -220,4 +221,143 @@ fn a_scene_full_of_heavy_sheets_fits_in_one_request() {
     }
     let told = desk.story(&["import", file.to_str().unwrap()], "").unwrap();
     assert!(!told.contains("approve"), "{told}");
+}
+
+/// A model in the documented shape that plans a book of two pictures, and adds
+/// one thing for each wish. The painter is at the same address, as at Google.
+fn thinking_and_drawing() -> StandIn {
+    use serde_json::json;
+    let cast = |looks: &str| {
+        json!({"title": "Fen", "style": "soft ink", "cast": [
+            {"id": "fen", "kind": "character", "name": "Fen", "description": looks},
+        ]})
+    };
+    let scene = |first, last, cue| json!({"first": first, "last": last, "moment": format!("Fen {cue}"), "cue": cue, "who": ["fen"]});
+    let scenes = json!({"scenes": [scene(1, 2, "she yawned"), scene(3, 3, "the river")]});
+    let replies = [
+        calls(&[("a", "read_book", json!({}))]),
+        calls(&[
+            ("b", "save_cast", cast("a red fox")),
+            ("c", "save_scenes", scenes),
+        ]),
+        says("Two pictures."),
+        calls(&[("d", "save_cast", cast("an old red fox"))]),
+        says("Fen is old now."),
+    ];
+    let mut replies = replies.into_iter();
+    // A real one, because it is opened again to be sent along with a scene.
+    let sheet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/sheets/fen.png");
+    let picture = picture_reply(&fs::read(sheet).unwrap());
+    StandIn::answering(move |body| {
+        let reply = if body["tools"].is_array() {
+            replies.next().unwrap()
+        } else {
+            picture.clone()
+        };
+        Answer::Reply(200, reply)
+    })
+}
+
+#[test]
+fn a_book_is_made_with_gemini_alone_and_a_yes_for_everything_paid() {
+    let desk = Desk::new(thinking_and_drawing());
+    let file = desk.dir.path().join("fen.txt");
+    fs::write(
+        &file,
+        "Fen woke up. Then she yawned. They went to the river.",
+    )
+    .unwrap();
+    let out = desk.dir.path().join("fen.html");
+    let (file, out) = (file.to_str().unwrap(), out.to_str().unwrap());
+    let make = [
+        "make",
+        file,
+        "--thinker",
+        "gemini",
+        "--words",
+        "10",
+        "--out",
+        out,
+    ];
+    let error = desk.gemini(&make, "y\ny\ny\n").unwrap_err();
+    assert!(error.contains("story key set gemini"), "{error}");
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+
+    let told = desk.gemini(&make, "").unwrap();
+    assert!(told.contains("Allow up to $1.00 in all"), "{told}");
+    assert!(told.ends_with("Run the same command to go on.\n"), "{told}");
+    assert!(desk.google.received().is_empty());
+
+    let typed = "ten\n0.60\ny\no\nmake her older\ny\ny\ny\n\n";
+    let told = desk.gemini(&make, typed).unwrap();
+    for part in [
+        "Type an amount in dollars",
+        "Up to $0.60 for thinking.",
+        "Fen: 2 pictures for 11 words",
+        "Reference sheets to draw: Fen. About $0.05.",
+        "The sheet for Fen: ",
+        "  | Fen is old now.",
+        "Pictures to draw: 2 of 2. About $0.1",
+        "These: 1, 2.",
+        "2 pictures.",
+        "Thinking cost $0.0",
+    ] {
+        assert!(told.contains(part), "{part} is not in: {told}");
+    }
+    assert!(!told.contains("test-key"), "{told}");
+    // Five answers, a sheet drawn twice and two pictures.
+    let received = desk.google.received();
+    let (thoughts, drawings): (Vec<_>, Vec<_>) =
+        received.iter().partition(|r| r.body["tools"].is_array());
+    assert_eq!((thoughts.len(), drawings.len()), (5, 4));
+    let page = fs::read_to_string(out).unwrap();
+    assert!(page.contains("They went to the river."));
+
+    // It is all saved, so it costs nothing to look at again.
+    let told = desk.gemini(&make, "").unwrap();
+    assert!(told.contains("2 pictures."), "{told}");
+    assert_eq!(desk.google.received().len(), 9);
+}
+
+#[test]
+fn the_thinker_and_the_painter_are_chosen_apart() {
+    let desk = Desk::new(thinking_and_drawing());
+    let file = desk.dir.path().join("fen.txt");
+    fs::write(
+        &file,
+        "Fen woke up. Then she yawned. They went to the river.",
+    )
+    .unwrap();
+    let make = ["make", file.to_str().unwrap()];
+    for choice in [&[][..], &["--painter", "gemini"], &["--thinker", "gemini"]] {
+        let error = desk.story(&[&make, choice].concat(), "y\ny\n").unwrap_err();
+        assert!(error.contains("say who thinks and who draws"), "{error}");
+    }
+    assert!(desk.google.received().is_empty());
+
+    desk.story(&["key", "set"], "test-key-123").unwrap();
+    let mixed = ["--painter", "pretend", "--thinker", "gemini"];
+    let told = desk.story(&[&make, &mixed[..]].concat(), "y\n").unwrap();
+    // Thinking is paid for, and the cards are free.
+    assert!(
+        told.contains("pretend/pictures/fen/sheets/fen.svg"),
+        "{told}"
+    );
+    assert_eq!(desk.google.received().len(), 3);
+}
+
+#[test]
+fn a_file_that_is_no_text_is_refused_before_anything_is_asked() {
+    let desk = Desk::new(StandIn::drawing(PICTURE));
+    let file = desk.dir.path().join("….pdf");
+    fs::write(&file, PICTURE).unwrap();
+    let name = file.to_str().unwrap();
+    let make = ["--painter", "pretend", "make", name, "--thinker", "pretend"];
+    let error = desk.story(&make, "").unwrap_err();
+    assert!(error.contains("this is not plain text"), "{error}");
+    fs::write(&file, "\u{feff}Hi.").unwrap();
+    let error = desk.story(&make, "").unwrap_err();
+    assert!(error.contains("--story"), "{error}");
+    let told = desk.story(&[&make[..], &["--story", "hi"]].concat(), "");
+    assert!(told.unwrap().contains("1 pictures for 1 words"));
 }

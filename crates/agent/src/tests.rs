@@ -4,6 +4,7 @@
 
 mod bad_answers;
 mod locks;
+mod pretend;
 mod whole_run;
 
 use std::sync::Arc;
@@ -52,6 +53,19 @@ struct Disk {
     pictures: Arc<MemoryPictures>,
 }
 
+fn agent(app: &Arc<UseCases>) -> Agent {
+    Agent {
+        think: app.clone(),
+        plan: app.clone(),
+        scenes: app.clone(),
+        sheets: app.clone(),
+        draw: app.clone(),
+        draw_sheets: app.clone(),
+        booklet: app.clone(),
+        runs: Runs::default(),
+    }
+}
+
 struct Desk {
     agent: Agent,
     app: Arc<UseCases>,
@@ -88,16 +102,7 @@ impl Desk {
             quotes: Quotes::default(),
             budgets: Budgets::default(),
         });
-        let agent = Agent {
-            think: app.clone(),
-            plan: app.clone(),
-            scenes: app.clone(),
-            sheets: app.clone(),
-            draw: app.clone(),
-            draw_sheets: app.clone(),
-            booklet: app.clone(),
-            runs: Runs::default(),
-        };
+        let agent = agent(&app);
         let run = agent.start(text()).unwrap();
         Self {
             agent,

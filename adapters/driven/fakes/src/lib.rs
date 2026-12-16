@@ -2,10 +2,12 @@
 
 mod memory;
 mod painter;
+mod pretend_thinker;
 mod thinker;
 
 pub use memory::{MemoryKeys, MemoryLibrary, MemoryPictures};
 pub use painter::PretendPainter;
+pub use pretend_thinker::PretendThinker;
 pub use thinker::{Line, ScriptedThinker};
 
 use domain::{Image, ImageFormat, SizeLimit};

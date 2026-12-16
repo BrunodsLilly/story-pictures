@@ -1,5 +1,6 @@
 //! The `story` command. Reads arguments, calls driving ports, prints results.
 
+mod make;
 mod story_file;
 #[cfg(test)]
 mod tests;
@@ -10,8 +11,8 @@ use std::{
     fmt::Display,
     fs,
     io::{self, BufRead, Write},
-    path::PathBuf,
-    process::ExitCode,
+    path::{Path, PathBuf},
+    process::{self, ExitCode},
     sync::Arc,
 };
 
@@ -21,8 +22,8 @@ use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
     driven::KeyStore,
     driving::{
-        AppError, BookletOrder, Edition, Imported, SceneState, Selection, SessionState,
-        SheetSelection,
+        AppError, BookletOrder, Edition, FinishedBooklet, Imported, SceneState, Selection,
+        SessionState, SheetSelection,
     },
 };
 
@@ -35,7 +36,7 @@ struct Args {
     /// Folder for stories and pictures
     #[arg(long, env = "STORY_HOME", global = true)]
     home: Option<PathBuf>,
-    /// Who draws. Only `draw` and `sheets` need it, except that pretend pictures have their
+    /// Who draws. Only `make`, `draw` and `sheets` need it, except that pretend pictures have their
     /// own library: to work there, give `--painter pretend` to every command
     #[arg(long, value_enum, global = true)]
     painter: Option<PainterName>,
@@ -100,6 +101,9 @@ enum Command {
         #[command(subcommand)]
         command: KeyCommand,
     },
+    /// Make a picture book from a plain text, or go on with one: a language model
+    /// plans it, and you say yes to each price and each sheet
+    Make(make::Make),
     /// Load a story and one session from a hand-written file. Pictures stay with
     /// their scenes when scenes are added, moved or taken out
     Import { file: PathBuf },
@@ -177,6 +181,8 @@ struct Surroundings<'a> {
     input: &'a mut dyn BufRead,
     /// Asks for a line without showing what is typed.
     ask_secret: &'a dyn Fn(&str) -> io::Result<String>,
+    /// Shows a picture to the user.
+    open: &'a dyn Fn(&Path) -> io::Result<()>,
     keys: Arc<dyn KeyStore>,
     gemini_url: Option<String>,
 }
@@ -186,6 +192,12 @@ fn main() -> ExitCode {
         out: &mut io::stdout(),
         input: &mut io::stdin().lock(),
         ask_secret: &|prompt| rpassword::prompt_password(prompt),
+        open: &|picture| {
+            process::Command::new("open")
+                .arg(picture)
+                .status()
+                .map(|_| ())
+        },
         keys: bootstrap::keychain(),
         gemini_url: None,
     };
@@ -211,6 +223,10 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
     let app = bootstrap::start(Config {
         home,
         painter: painter.map(PainterName::choice),
+        thinker: match &args.command {
+            Command::Make(order) => order.thinker(),
+            _ => None,
+        },
         keys: around.keys.clone(),
         gemini_url: around.gemini_url.clone(),
     })?;
@@ -223,6 +239,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             app.person.key.keep(&paid.provider(), &key)?;
             writeln!(around.out, "Stored in the Keychain.")?;
         }
+        Command::Make(order) => make::make(&app, around, painter, order)?,
         Command::Import { file } => {
             let draft = story_file::read(&file)?;
             let (story, session) = (draft.story.slug.clone(), draft.session);
@@ -305,29 +322,40 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             out,
         } => {
             let story = Slug::parse(&story)?;
-            let print = out.unwrap_or_else(|| format!("{story}-{session}.html").into());
-            let name = print.file_stem().unwrap_or_default().to_string_lossy();
-            let screen = print.with_file_name(format!("{name}-screen.html"));
+            let (print, screen) = booklet_paths(out, &story, session);
             let make = |edition| {
                 let words = !pictures_only;
                 app.booklet
                     .make(&story, session, BookletOrder { edition, words })
             };
             // Both are made before either is saved, so they always belong together.
-            let booklets = [
-                ("To print, landscape", print, make(Edition::Print)?),
-                ("To read on a screen", screen, make(Edition::Screen)?),
-            ];
-            let (_, _, booklet) = &booklets[0];
-            warn_outdated(&booklet.outdated, painter, &story, session);
-            writeln!(around.out, "{} pictures.", booklet.pages)?;
-            for (what, file, booklet) in &booklets {
-                fs::write(file, &booklet.document)
-                    .map_err(|e| format!("{}: {e}", file.display()))?;
-                let size = booklet.document.len().div_ceil(1_000_000);
-                writeln!(around.out, "{what}: {} ({size} MB)", file.display())?;
-            }
+            let (to_print, to_read) = (make(Edition::Print)?, make(Edition::Screen)?);
+            warn_outdated(&to_print.outdated, painter, &story, session);
+            save_booklets(around, [(&print, &to_print), (&screen, &to_read)])?;
         }
+    }
+    Ok(())
+}
+
+/// Where the booklets go: the one to print, and the one for a screen.
+fn booklet_paths(out: Option<PathBuf>, story: &Slug, session: u32) -> (PathBuf, PathBuf) {
+    let print = out.unwrap_or_else(|| format!("{story}-{session}.html").into());
+    let name = print.file_stem().unwrap_or_default().to_string_lossy();
+    let screen = print.with_file_name(format!("{name}-screen.html"));
+    (print, screen)
+}
+
+/// The one to print first.
+fn save_booklets(
+    around: &mut Surroundings<'_>,
+    booklets: [(&PathBuf, &FinishedBooklet); 2],
+) -> Result<(), Box<dyn Error>> {
+    writeln!(around.out, "{} pictures.", booklets[0].1.pages)?;
+    let what = ["To print, landscape", "To read on a screen"];
+    for (what, (file, booklet)) in what.iter().zip(booklets) {
+        fs::write(file, &booklet.document).map_err(|e| format!("{}: {e}", file.display()))?;
+        let size = booklet.document.len().div_ceil(1_000_000);
+        writeln!(around.out, "{what}: {} ({size} MB)", file.display())?;
     }
     Ok(())
 }
@@ -602,9 +630,15 @@ fn warn_outdated(scenes: &[SceneName], painter: Option<PainterName>, story: &Slu
 }
 
 fn confirm(around: &mut Surroundings<'_>) -> io::Result<bool> {
-    write!(around.out, "Go ahead? [y/N] ")?;
+    let answer = read_answer(around, "Go ahead? [y/N]")?;
+    Ok(matches!(answer.as_str(), "y" | "Y" | "yes"))
+}
+
+/// Empty if the person only pressed Return, or there is nobody to ask.
+fn read_answer(around: &mut Surroundings<'_>, question: &str) -> io::Result<String> {
+    write!(around.out, "{question} ")?;
     around.out.flush()?;
     let mut answer = String::new();
     around.input.read_line(&mut answer)?;
-    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+    Ok(answer.trim().to_owned())
 }
