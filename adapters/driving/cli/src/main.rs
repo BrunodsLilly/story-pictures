@@ -622,7 +622,7 @@ fn warn_outdated(scenes: &[SceneName], painter: Option<PainterName>, story: &Slu
     };
     for scene in scenes {
         eprintln!(
-            "Note: scene {scene} changed after its picture was made. Make it again with:\n  \
+            "Note: {scene} changed after its picture was made. Make it again with:\n  \
              story {command} {story} {session} --scene {}{option}",
             scene.number
         );

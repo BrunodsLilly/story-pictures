@@ -360,4 +360,12 @@ fn a_plain_text_becomes_a_booklet_for_free() {
     // The plain commands work on the same story.
     let told = run.pretend(&["scenes", "fen-odile", "1"]);
     assert!(told.contains("attempt 1/1"), "{told}");
+
+    // Another look leaves the pictures as they are, and says so.
+    let out = run.story(&[&["--painter", "pretend"], &make[..]].concat());
+    assert!(out.stderr.is_empty());
+    run.typing(&make, "a red scarf\ny\n\n");
+    let out = run.story(&["--painter", "pretend", "book", "fen-odile", "1"]);
+    let note = String::from_utf8(out.stderr).unwrap();
+    assert!(note.starts_with("Note: scene 1 ("), "{note}");
 }
