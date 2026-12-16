@@ -9,7 +9,7 @@ use fakes::{PretendPainter, PretendThinker};
 use files::PictureFolder;
 use gemini::{GeminiPainter, GeminiThinker};
 use html::HtmlRenderer;
-use person::{AcceptCost, AllowThinking, ApproveSheets, KeepKey};
+use person::{AcceptCost, AllowChanges, AllowThinking, ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult, Thinker},
     driving::{
@@ -86,6 +86,7 @@ pub struct App {
 pub struct Person {
     pub cost: Arc<dyn AcceptCost>,
     pub thinking: Arc<dyn AllowThinking>,
+    pub changes: Arc<dyn AllowChanges>,
     pub sheets: Arc<dyn ApproveSheets>,
     pub key: Arc<dyn KeepKey>,
 }
@@ -167,6 +168,7 @@ pub fn start(config: Config) -> PortResult<App> {
         person: Person {
             cost: app.clone(),
             thinking: app.clone(),
+            changes: app.clone(),
             sheets: app.clone(),
             key: app,
         },

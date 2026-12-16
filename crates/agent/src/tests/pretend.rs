@@ -44,6 +44,7 @@ fn make(text: &str, pace: u32) -> (usize, String) {
             }
             Step::Finished(_) => {
                 agent.say(&run, "add a hat").unwrap();
+                app.allow_changes(&run).unwrap();
                 asked = true;
             }
             Step::Question(why) | Step::Trouble(why) => panic!("{why}"),

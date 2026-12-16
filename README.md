@@ -40,7 +40,7 @@ At each stop you can also type what to change: "make the fox older", "more pictu
 
 If you ask for nothing else, a new book gets a playful, colorful watercolor look: bright and warm, with lively characters in nearly every picture. Type another look at any stop and the book follows it. A story that already has a style keeps it.
 
-The words in the booklet are always yours, to the letter: the model only says where each picture starts and ends. The [three marks](#the-words) work here too. The whole text is sent to the model that thinks, with the request not to store it. `--words 60` puts about 60 words with each picture instead of 40. `--session 2` is for the next chapter of the same story, named with `--story`; it keeps its characters and their sheets.
+The words in the booklet are always yours, to the letter: the model only says where each picture starts and ends. The [three marks](#the-words) work here too. The whole text is sent to the model that thinks, with the request not to store it. `--words 60` puts about 60 words with each picture instead of 40. `--session 2` is for the next chapter of the same story, named with `--story`, also if you wrote the first one in a [story file](#writing-a-story-file). It keeps the style, the characters and their approved sheets, and draws sheets only for who is new. The app does not let the model change the style or anyone with an approved sheet until you have typed something yourself in that run. After that it can, and you approve the new sheets.
 
 Everything is saved as it is made. To go on after a stop, run the same command. Only the conversation is lost, with any change you asked for that was not drawn yet. If you edit the text after it was planned, give it another `--session` or `--story`.
 

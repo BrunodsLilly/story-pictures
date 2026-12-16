@@ -191,7 +191,7 @@ impl Agent {
         if calls.is_empty() {
             run.thinking = false;
         } else {
-            let results = self.use_tools(run, &calls);
+            let results = self.use_tools(id, run, &calls);
             run.add(Turn::Results(results));
         }
         Ok(())

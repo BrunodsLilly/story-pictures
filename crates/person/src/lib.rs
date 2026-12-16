@@ -21,6 +21,13 @@ pub trait AllowThinking: Send + Sync {
     fn allow(&self, run: &RunId, limit: ThinkingLimit) -> AppResult<()>;
 }
 
+pub trait AllowChanges: Send + Sync {
+    /// Says that the person has asked for something in this run, in words of their
+    /// own. From then on the run may change looks that have approved sheets. A
+    /// screen calls it with every `MakeBook::say`, and at no other time.
+    fn allow_changes(&self, run: &RunId) -> AppResult<()>;
+}
+
 pub trait ApproveSheets: Send + Sync {
     /// Approves the picture the person looked at. If another has taken its place
     /// as the subject's sheet, it fails and approves nothing.

@@ -2,7 +2,7 @@ use domain::{
     DomainError, Manuscript, PlannedScene, Scene, Sheet, Slug, Span, Story, WrittenScene,
     count_words, far_off, one_line,
 };
-use ports::driving::{AppError, AppResult, Book, BookText, Look, PlacedScene, PlanBook};
+use ports::driving::{AppError, AppResult, Book, BookText, Look, PlacedScene, PlanBook, RunId};
 
 use crate::UseCases;
 
@@ -171,7 +171,11 @@ impl PlanBook for UseCases {
         })
     }
 
-    fn set_look(&self, text: &BookText, look: Look) -> AppResult<Vec<Slug>> {
+    fn asked(&self, run: &RunId) -> bool {
+        self.budgets.may_change(run)
+    }
+
+    fn set_look(&self, run: &RunId, text: &BookText, look: Look) -> AppResult<Vec<Slug>> {
         // Never touches a story that this text is not a part of.
         self.placed(text, &manuscript(text)?)?;
         let saved = self.library.story(&text.story)?;
@@ -185,6 +189,17 @@ impl PlanBook for UseCases {
             let before = saved.as_ref().and_then(|s| drawn_from(s, &sheet.subject));
             before != drawn_from(&story, &sheet.subject)
         });
+        // This knows that the person spoke, not what they said. So after any words of
+        // theirs a model can change more than they asked for. Then the approval goes,
+        // and they see the new look and a price before anything is drawn.
+        if unfit.iter().any(|sheet| sheet.approved) && !self.asked(run) {
+            let before = |slug: &Slug| saved.as_ref().and_then(|s| s.subject(slug));
+            unfit.retain(|s| s.approved && before(&s.subject) != story.subject(&s.subject));
+            return Err(AppError::LookApproved {
+                style: saved.is_some_and(|s| s.style != story.style),
+                subjects: unfit.into_iter().map(|s| s.subject).collect(),
+            });
+        }
         // The approval goes first: a crash must not leave one for another look.
         for sheet in &unfit {
             let sheet = Sheet {

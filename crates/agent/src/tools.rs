@@ -3,7 +3,7 @@
 
 use domain::{PlannedScene, SceneId, Slug, Span, Subject, SubjectKind, plain_text};
 use ports::{
-    driving::{AppError, AppResult, Look},
+    driving::{AppError, AppResult, Look, RunId},
     thinking::{Field, Shape, Tool, ToolCall, ToolResult, Value},
 };
 
@@ -118,10 +118,15 @@ pub fn all() -> Vec<Tool> {
 impl Agent {
     /// Runs each call in order. What fails goes back to the model, which can fix
     /// it.
-    pub(crate) fn use_tools(&self, run: &mut Run, calls: &[ToolCall]) -> Vec<ToolResult> {
+    pub(crate) fn use_tools(
+        &self,
+        id: &RunId,
+        run: &mut Run,
+        calls: &[ToolCall],
+    ) -> Vec<ToolResult> {
         let results = (0..).zip(calls).map(|(i, call)| {
             let result = if i < MOST_CALLS {
-                self.use_tool(run, call)
+                self.use_tool(id, run, call)
             } else {
                 Err(format!("too many calls at once; the most is {MOST_CALLS}"))
             };
@@ -135,7 +140,7 @@ impl Agent {
         results.collect()
     }
 
-    fn use_tool(&self, run: &mut Run, call: &ToolCall) -> Result<String, String> {
+    fn use_tool(&self, id: &RunId, run: &mut Run, call: &ToolCall) -> Result<String, String> {
         let tools = all();
         let Some(tool) = tools.iter().find(|tool| tool.name == call.name) else {
             let names: Vec<_> = tools.iter().map(|tool| tool.name).collect();
@@ -147,9 +152,9 @@ impl Agent {
         input::check(&call.input, &tool.input)?;
         let result = match tool.name {
             "read_book" => self.read_book(run),
-            "save_cast" => self.save_cast(run, &call.input),
+            "save_cast" => self.save_cast(id, run, &call.input),
             "save_scenes" => self.save_scenes(run, &call.input),
-            "draw_again" => self.draw_again(run, &call.input),
+            "draw_again" => self.draw_again(id, run, &call.input),
             _ => ask_person(run, &call.input),
         };
         result.map_err(|error| {
@@ -175,7 +180,7 @@ impl Agent {
         Ok(words::book(&run.text, &book, &sheets, &pictured))
     }
 
-    fn save_cast(&self, run: &mut Run, input: &Value) -> AppResult<String> {
+    fn save_cast(&self, id: &RunId, run: &mut Run, input: &Value) -> AppResult<String> {
         let subjects = input::list(input, "cast").iter().map(|subject| {
             Ok(Subject {
                 slug: Slug::parse(input::text(subject, "id"))?,
@@ -194,7 +199,7 @@ impl Agent {
             style: given("style"),
             subjects: subjects.collect::<AppResult<_>>()?,
         };
-        let unfit = self.plan.set_look(&run.text, look)?;
+        let unfit = self.plan.set_look(id, &run.text, look)?;
         if unfit.is_empty() {
             return Ok("Saved.".into());
         }
@@ -229,13 +234,24 @@ impl Agent {
         Ok(words::saved_scenes(&run.text, &book))
     }
 
-    fn draw_again(&self, run: &mut Run, input: &Value) -> AppResult<String> {
+    fn draw_again(&self, run_id: &RunId, run: &mut Run, input: &Value) -> AppResult<String> {
         let mut sheets = Vec::new();
+        let mut approved = Vec::new();
         for id in input::texts(input, "sheets") {
             let id = Slug::parse(id)?;
             // Fails if there is none to draw again.
-            self.sheets.sheet(&run.text.story, &id)?;
+            if self.sheets.sheet(&run.text.story, &id)?.approved {
+                approved.push(id.clone());
+            }
             sheets.push(id);
+        }
+        // Nothing would be drawn without a yes to the price. This is so that nobody is
+        // asked to pay again for a sheet they approved.
+        if !approved.is_empty() && !self.plan.asked(run_id) {
+            return Err(AppError::LookApproved {
+                style: false,
+                subjects: approved,
+            });
         }
         let mut pictures = Vec::new();
         let book = self.plan.book(&run.text)?;

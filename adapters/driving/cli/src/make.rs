@@ -275,7 +275,11 @@ impl Talk<'_, '_> {
     /// For an answer that is no yes.
     fn pass_on(&mut self, answer: Answer) -> Result<bool, AppError> {
         match answer {
-            Answer::Words(words) => self.app.agent.say(&self.run, &words).map(|()| true),
+            Answer::Words(words) => {
+                self.app.agent.say(&self.run, &words)?;
+                self.app.person.changes.allow_changes(&self.run)?;
+                Ok(true)
+            }
             Answer::Yes | Answer::No | Answer::Stop => Ok(false),
         }
     }

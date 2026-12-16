@@ -4,7 +4,7 @@ use std::{
 };
 
 use domain::Cost;
-use person::AllowThinking;
+use person::{AllowChanges, AllowThinking};
 use ports::{
     driven::{ThinkError, Thinker},
     driving::{AppError, AppResult, RunId, Think, ThinkingAsk, ThinkingLimit, ThinkingUsed},
@@ -30,10 +30,12 @@ struct Budget {
     /// Counts an answer that is still awaited as the most it can cost.
     spent: Cost,
     plan_answers: u32,
+    /// The person has asked for something in it, so approved looks may change.
+    changes: bool,
 }
 
-/// What each run may spend on thinking, and what it has spent. Kept only while
-/// the app runs, like [`crate::Quotes`].
+/// What a person allowed in each run, and what it has spent on thinking. Kept only
+/// while the app runs, like [`crate::Quotes`].
 #[derive(Default)]
 pub struct Budgets(Mutex<Vec<Budget>>);
 
@@ -50,6 +52,11 @@ impl Budgets {
         Ok(change(budget))
     }
 
+    /// A run that is unknown or forgotten may not.
+    pub(crate) fn may_change(&self, run: &RunId) -> bool {
+        self.with(run, |b| b.changes).unwrap_or(false)
+    }
+
     fn open(&self) -> RunId {
         let run = RunId(format!("{:016x}", RandomState::new().hash_one(())));
         let mut budgets = self.all();
@@ -61,6 +68,7 @@ impl Budgets {
             limit: None,
             spent: Cost::ZERO,
             plan_answers: 0,
+            changes: false,
         });
         run
     }
@@ -180,5 +188,11 @@ impl Think for UseCases {
 impl AllowThinking for UseCases {
     fn allow(&self, run: &RunId, limit: ThinkingLimit) -> AppResult<()> {
         self.budgets.with(run, |b| b.limit = Some(limit))
+    }
+}
+
+impl AllowChanges for UseCases {
+    fn allow_changes(&self, run: &RunId) -> AppResult<()> {
+        self.budgets.with(run, |b| b.changes = true)
     }
 }

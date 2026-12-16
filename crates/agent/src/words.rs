@@ -40,7 +40,8 @@ without anyone in it.
 asks for a change. Leave them out of save_cast and they stay. Use the saved ids for those \
 who are in this text too, and never save one of them again under another id. A new \
 description means that a new sheet must be drawn and paid for, and a new style means new \
-sheets for everyone.
+sheets for everyone. The app refuses to change what an approved sheet was drawn from \
+before the parent has said anything.
 
 The scenes
 - Together the scenes use every piece once and in order. Cut where the picture should \

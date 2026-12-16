@@ -369,3 +369,39 @@ fn a_plain_text_becomes_a_booklet_for_free() {
     let note = String::from_utf8(out.stderr).unwrap();
     assert!(note.starts_with("Note: scene 1 ("), "{note}");
 }
+
+#[test]
+fn another_session_of_a_story_leaves_its_approved_sheets_alone() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    run.pretend(&["import", example().to_str().unwrap()]);
+    run.pretend(&["approve", "lantern-fox", "fen", "odile"]);
+    let folder = "home/pretend/pictures/lantern-fox/sheets";
+    let files = || {
+        let files = std::fs::read_dir(run.dir.path().join(folder)).unwrap();
+        let mut names: Vec<_> = files.map(|f| f.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    assert_eq!(files(), ["fen.png", "odile.png"]);
+
+    std::fs::write(run.dir.path().join("two.txt"), TEXT).unwrap();
+    let make = "make two.txt --thinker pretend --story lantern-fox --session 2 --words 12";
+    let make: Vec<_> = make.split(' ').collect();
+    let told = run.typing(&make, "y\n\n");
+    let style = "Style: Soft watercolor children's picture book";
+    assert!(told.contains(style), "{told}");
+    assert!(told.contains("sheets to draw: Someone. About"), "{told}");
+    assert_eq!(told.matches("Approve this picture?").count(), 1, "{told}");
+    assert!(told.contains("lantern-fox-2.html"), "{told}");
+    assert_eq!(files(), ["fen.png", "odile.png", "someone.svg"]);
+    // Session 1 can be drawn, so its sheets are still approved.
+    let drawn = run.pretend(&["draw", "lantern-fox", "1"]);
+    assert!(drawn.contains("[4/4]"), "{drawn}");
+
+    // A wish may change a look that was approved.
+    let told = run.typing(&make, "a red scarf\ny\n\n");
+    assert!(told.contains("coat; a red scarf"), "{told}");
+    assert!(told.contains("sheets to draw: Someone. About"), "{told}");
+}

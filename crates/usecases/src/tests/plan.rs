@@ -1,10 +1,13 @@
 //! Turning a text into scenes whose words stay the author's.
 
+use std::sync::Arc;
+
 use domain::{Cost, DomainError, PlannedScene, SceneId, Span, Subject, SubjectKind};
-use fakes::PretendPainter;
+use fakes::{PretendPainter, ScriptedThinker};
+use person::AllowChanges;
 use ports::driving::{
-    AppError, AppResult, Book, BookText, DrawPlan, DrawScenes, ImportStory, Look, PlanBook,
-    Selection, ShowSheets,
+    AppError, AppResult, Book, BookText, DrawPlan, DrawScenes, ImportStory, Look, PlanBook, RunId,
+    Selection, ShowSheets, Think,
 };
 
 use super::{app, approve, draft, id, image, numbers, slug};
@@ -20,6 +23,11 @@ fn text() -> BookText {
         text: TEXT.into(),
         pace: 10,
     }
+}
+
+/// Any run in which the person has not asked for anything.
+fn run() -> RunId {
+    RunId("quiet".into())
 }
 
 fn subject(name: &str, kind: SubjectKind, description: &str) -> Subject {
@@ -52,7 +60,7 @@ fn scene(first: u32, last: u32, cue: &str) -> PlannedScene {
 /// The fox wakes and runs, then loses the kite and sleeps.
 fn planned() -> (UseCases, Book) {
     let (app, _) = app(PretendPainter::default());
-    app.set_look(&text(), look()).unwrap();
+    app.set_look(&run(), &text(), look()).unwrap();
     let scenes = vec![scene(1, 2, "and ran"), scene(3, 5, "good night")];
     let book = app.set_scenes(&text(), scenes).unwrap();
     (app, book)
@@ -175,7 +183,7 @@ fn a_story_with_other_words_is_left_alone() {
         session: 1,
     };
     assert_eq!(app.book(&other).unwrap_err(), refused);
-    assert_eq!(app.set_look(&other, look()).unwrap_err(), refused);
+    assert_eq!(app.set_look(&run(), &other, look()).unwrap_err(), refused);
     let all = vec![scene(1, 5, "good night")];
     assert_eq!(app.set_scenes(&other, all).unwrap_err(), refused);
     assert_eq!(app.book(&text()).unwrap(), before);
@@ -201,16 +209,27 @@ fn a_story_with_other_words_is_left_alone() {
     ));
 }
 
-#[test]
-fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
-    let (app, _) = app(PretendPainter::costing(1));
+/// The fox's sheet is approved, and session 2 of the tale is new.
+fn approved() -> (UseCases, RunId, BookText) {
+    let (mut app, _) = app(PretendPainter::costing(1));
+    app.thinker = Some(Arc::new(ScriptedThinker::new(vec![])));
     super::ready(&app);
-    let (tale, fox) = (slug("tale"), slug("fox"));
+    let run = app.open().unwrap();
     let next = BookText {
         session: 2,
         ..text()
     };
-    let approved = || app.sheet(&tale, &fox).unwrap().approved;
+    (app, run, next)
+}
+
+fn fox_is_approved(app: &UseCases) -> bool {
+    app.sheet(&slug("tale"), &slug("fox")).unwrap().approved
+}
+
+#[test]
+fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
+    let (app, run, next) = approved();
+    app.allow_changes(&run).unwrap();
     let mut look = Look {
         title: Some("Another title".into()),
         ..look()
@@ -218,16 +237,86 @@ fn a_changed_look_takes_back_the_approval_of_the_sheets_it_no_longer_fits() {
     look.subjects[0].name = "Fox".into();
     look.subjects
         .push(subject("owl", SubjectKind::Character, "an owl"));
-    assert_eq!(app.set_look(&next, look.clone()).unwrap(), []);
-    assert!(approved());
+    assert_eq!(app.set_look(&run, &next, look.clone()).unwrap(), []);
+    assert!(fox_is_approved(&app));
     look.subjects[0].description = "an old fox".into();
-    let redrawn = std::slice::from_ref(&fox);
-    assert_eq!(app.set_look(&next, look.clone()).unwrap(), *redrawn);
-    assert!(!approved());
+    let redrawn = [slug("fox")];
+    assert_eq!(app.set_look(&run, &next, look.clone()).unwrap(), redrawn);
+    assert!(!fox_is_approved(&app));
     approve(&app);
     look.style = Some("oil".into());
-    assert_eq!(app.set_look(&next, look).unwrap(), *redrawn);
-    assert!(!approved());
+    assert_eq!(app.set_look(&run, &next, look).unwrap(), redrawn);
+    assert!(!fox_is_approved(&app));
+}
+
+#[test]
+fn an_approved_look_stays_until_the_person_asks_for_something_in_that_run() {
+    let (app, run, next) = approved();
+    let before = app.book(&next).unwrap().story;
+    let fox = |name: &str, kind, description| Subject {
+        name: name.into(),
+        ..subject("fox", kind, description)
+    };
+    let character = SubjectKind::Character;
+    let owl = || subject("owl", character, "an owl");
+    let look = |style: Option<&str>, subjects| Look {
+        title: None,
+        style: style.map(Into::into),
+        subjects,
+    };
+    let same = || fox("Fox", character, "a red fox");
+    let tries = [
+        (look(Some("oil"), vec![owl()]), true, false),
+        (
+            look(None, vec![fox("Fox", character, "old"), owl()]),
+            false,
+            true,
+        ),
+        (
+            look(None, vec![fox("Vix", character, "a red fox")]),
+            false,
+            true,
+        ),
+        (
+            look(None, vec![fox("Fox", SubjectKind::Thing, "a red fox")]),
+            false,
+            true,
+        ),
+        (
+            look(Some("oil"), vec![fox("Fox", character, "old")]),
+            true,
+            true,
+        ),
+        (look(Some("oil"), vec![same()]), true, false),
+    ];
+    // In another run the person did ask, which counts only there.
+    let other = app.open().unwrap();
+    app.allow_changes(&other).unwrap();
+    assert!(app.asked(&other) && !app.asked(&run));
+    for unasked in [&run, &RunId("unknown".into())] {
+        for (look, style, fox) in tries.clone() {
+            let subjects = if fox { vec![slug("fox")] } else { vec![] };
+            let refused = AppError::LookApproved { style, subjects };
+            assert_eq!(app.set_look(unasked, &next, look), Err(refused));
+            assert_eq!(app.book(&next).unwrap().story, before);
+            assert!(fox_is_approved(&app));
+        }
+    }
+    assert!(app.allow_changes(&RunId("unknown".into())).is_err());
+
+    // Someone new can come in, and change while nobody has approved their sheet.
+    for looks in ["an owl", "a barn owl"] {
+        let new = vec![same(), subject("owl", character, looks)];
+        assert_eq!(app.set_look(&run, &next, look(None, new)), Ok(vec![]));
+        assert!(fox_is_approved(&app));
+    }
+
+    app.allow_changes(&run).unwrap();
+    let (changed, ..) = tries[4].clone();
+    assert_eq!(app.set_look(&run, &next, changed), Ok(vec![slug("fox")]));
+    let story = app.book(&next).unwrap().story.unwrap();
+    assert_eq!((story.style.as_str(), story.subjects.len()), ("oil", 2));
+    assert!(!fox_is_approved(&app));
 }
 
 #[test]
@@ -238,7 +327,7 @@ fn what_is_left_out_or_only_spaced_otherwise_stays_to_the_letter() {
         style: None,
         subjects: vec![],
     };
-    let error = app.set_look(&text(), nothing.clone()).unwrap_err();
+    let error = app.set_look(&run(), &text(), nothing.clone()).unwrap_err();
     assert_eq!(error.to_string(), "the story title is empty");
 
     // A file written by hand may have line breaks, and more letters than a model may.
@@ -255,7 +344,7 @@ fn what_is_left_out_or_only_spaced_otherwise_stays_to_the_letter() {
     };
     retyped.subjects[0].description = format!("a red  fox {}", "x".repeat(900));
     for look in [nothing, retyped] {
-        assert_eq!(app.set_look(&text(), look).unwrap(), []);
+        assert_eq!(app.set_look(&run(), &text(), look).unwrap(), []);
         let saved = app.book(&text()).unwrap().story.unwrap();
         assert_eq!(saved, import.story);
         assert!(app.sheet(&slug("tale"), &slug("fox")).unwrap().approved);
@@ -267,7 +356,7 @@ fn what_a_model_writes_is_kept_short_and_on_one_line() {
     let (app, _) = planned();
     let mut odd = look();
     odd.subjects[0].description = " a red\n\nfox\u{1b}[2K ".into();
-    app.set_look(&text(), odd).unwrap();
+    app.set_look(&run(), &text(), odd).unwrap();
     let story = app.book(&text()).unwrap().story.unwrap();
     assert_eq!(story.subjects[0].description, "a red fox[2K");
 
@@ -280,7 +369,7 @@ fn what_a_model_writes_is_kept_short_and_on_one_line() {
     let mut twice = look();
     twice.subjects.push(look().subjects[0].clone());
     for bad in [long, many, twice] {
-        assert!(app.set_look(&text(), bad).is_err());
+        assert!(app.set_look(&run(), &text(), bad).is_err());
     }
     let crowd: Vec<_> = ["a", "b", "c", "d", "e"]
         .iter()
@@ -291,7 +380,7 @@ fn what_a_model_writes_is_kept_short_and_on_one_line() {
         subjects: crowd,
         ..look()
     };
-    app.set_look(&text(), subjects).unwrap();
+    app.set_look(&run(), &text(), subjects).unwrap();
     let mut all = scene(1, 5, "good night");
     all.subjects = names;
     let error = rule(app.set_scenes(&text(), vec![all.clone()]));

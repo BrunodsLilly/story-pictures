@@ -14,7 +14,7 @@ use fakes::{
     CuttingShrinker, Line, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer,
     PretendPainter, ScriptedThinker,
 };
-use person::{AcceptCost, AllowThinking, ApproveSheets};
+use person::{AcceptCost, AllowChanges, AllowThinking, ApproveSheets};
 use ports::{
     driving::{BookText, Drawings, MakeBook, PlanBook, RunId, Step, ThinkingLimit},
     thinking::{ThinkRequest, ToolResult, Turn, Value},
@@ -125,6 +125,7 @@ impl Desk {
 
     fn say(&self, words: &str) {
         self.agent.say(&self.run, words).unwrap();
+        self.app.allow_changes(&self.run).unwrap();
     }
 
     /// Goes on until the agent waits for the person. Returns that step, and those

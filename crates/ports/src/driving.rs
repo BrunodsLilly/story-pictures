@@ -51,6 +51,12 @@ pub enum AppError {
          Give this text another session or another story name"
     )]
     OtherWords { story: Slug, session: u32 },
+    #[error(
+        "these must stay as they are, because the person approved sheets that were drawn from \
+         them and has asked for nothing in this run: {}. Nothing was changed. Leave them out: \
+         what is left out stays", fixed(*.style, .subjects)
+    )]
+    LookApproved { style: bool, subjects: Vec<Slug> },
     #[error("no language model was chosen")]
     NoThinker,
     #[error("{0}. Nothing was sent")]
@@ -64,6 +70,12 @@ pub type AppResult<T> = Result<T, AppError>;
 fn list(scenes: &[SceneName]) -> String {
     let numbers = scenes.iter().map(|s| format!("scene {}", s.number));
     numbers.collect::<Vec<_>>().join(", ")
+}
+
+fn fixed(style: bool, subjects: &[Slug]) -> String {
+    let style = style.then_some("the style");
+    let names = style.into_iter().chain(subjects.iter().map(Slug::as_str));
+    names.collect::<Vec<_>>().join(", ")
 }
 
 /// A story and one session written by hand.
@@ -147,7 +159,13 @@ pub trait PlanBook: Send + Sync {
     /// Returns whose sheet does not fit the new look. Those sheets are not
     /// approved any more. What differs from the saved words only in its spaces
     /// and line breaks is no change.
-    fn set_look(&self, text: &BookText, look: Look) -> AppResult<Vec<Slug>>;
+    ///
+    /// Fails and saves nothing if an approved sheet would not fit any more and the
+    /// person has not asked for anything in this run.
+    fn set_look(&self, run: &RunId, text: &BookText, look: Look) -> AppResult<Vec<Slug>>;
+    /// Whether the person has asked for something in this run, which only they can
+    /// say, through `person::AllowChanges`. It does not tell what they asked for.
+    fn asked(&self, run: &RunId) -> bool;
     /// Puts these scenes in place of the ones that have their words now. Together
     /// with the scenes that stay, they must use every piece once. Pictures stay
     /// with their own scene, as in [`ImportStory::import`].
@@ -481,7 +499,9 @@ pub trait MakeBook: Send + Sync {
     /// such run.
     fn next(&self, run: &RunId) -> AppResult<Step>;
     /// Gives the agent the person's words. It lets go of a price that was shown or
-    /// accepted, because the change may touch it, and shows a new one.
+    /// accepted, because the change may touch it, and shows a new one. These words
+    /// alone do not let it change approved looks: a screen also calls
+    /// `person::AllowChanges`.
     fn say(&self, run: &RunId, words: &str) -> AppResult<()>;
     /// Goes on after `Trouble`.
     fn again(&self, run: &RunId) -> AppResult<()>;
