@@ -1,6 +1,8 @@
 //! An author's text, cut into numbered pieces so that someone else can say where
 //! each scene starts and ends without ever writing the words.
 
+use std::ops::Range;
+
 use crate::{DomainError, Scene, SceneId, Slug, WrittenScene, words};
 
 /// The most one sitting can hold, about 45 minutes of reading aloud.
@@ -12,6 +14,7 @@ pub struct Manuscript {
     text: String,
     /// Where each piece ends, and so where the next one starts.
     ends: Vec<usize>,
+    by_line: bool,
 }
 
 /// From one piece to another, both included.
@@ -20,6 +23,20 @@ pub struct Span {
     pub first: u32,
     pub last: u32,
 }
+
+/// What the author put on one page of a very short text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Page {
+    pub span: Span,
+    pub words: usize,
+    /// It is one picture: it is short, or there is no place to cut it. Any other
+    /// page is too much for one.
+    pub whole: bool,
+}
+
+/// A page is short up to this many times the words wanted for one picture. The
+/// author chose what goes together, so it may have far more than the pace.
+const SHORT_PAGE: usize = 3;
 
 /// A scene whose words are named by number.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +54,17 @@ impl Manuscript {
     /// A piece is a sentence. In lines that start with `>` it is a line, because
     /// those keep their breaks.
     pub fn new(text: &str) -> Result<Self, DomainError> {
+        Self::cut(text, false)
+    }
+
+    /// For a text that is written page by page, with a few words on each. A piece
+    /// also ends where a line does, and the text has [`Manuscript::pages`]. Every
+    /// place where [`Manuscript::new`] cuts is cut here too.
+    pub fn by_line(text: &str) -> Result<Self, DomainError> {
+        Self::cut(text, true)
+    }
+
+    fn cut(text: &str, by_line: bool) -> Result<Self, DomainError> {
         let count = count_words(text);
         if count == 0 {
             return Err(DomainError::Empty("the text".to_owned()));
@@ -46,7 +74,7 @@ impl Manuscript {
         }
         let mut ends = Vec::new();
         let mut start = 0;
-        for cut in cuts(text).into_iter().chain([text.len()]) {
+        for cut in cuts(text, by_line).into_iter().chain([text.len()]) {
             // A piece has words. Anything else belongs to the one before it.
             if count_words(&text[start..cut]) > 0 {
                 ends.push(cut);
@@ -60,12 +88,54 @@ impl Manuscript {
         Ok(Self {
             text: text.to_owned(),
             ends,
+            by_line,
         })
     }
 
     pub fn pieces(&self) -> impl Iterator<Item = &str> {
         let starts = std::iter::once(0).chain(self.ends.iter().copied());
         starts.zip(&self.ends).map(|(a, b)| &self.text[a..*b])
+    }
+
+    /// The author's pages, in order, if the text was cut by line. A blank line ends
+    /// a page. Where there is none, or too much for one picture before the next, each
+    /// line is a page, unless one goes on in lowercase, as in a wrapped paragraph.
+    pub fn pages(&self, pace: u32) -> Vec<Page> {
+        let mut pages = Vec::new();
+        if !self.by_line {
+            return pages;
+        }
+        let words = |pieces: &[&str]| pieces.iter().map(|p| count_words(p)).sum::<usize>();
+        let whole =
+            |pieces: &[&str]| pieces.len() == 1 || words(pieces) <= pace as usize * SHORT_PAGE;
+        let pieces: Vec<&str> = self.pieces().collect();
+        let blocks: Vec<_> = pieces.split_inclusive(|p| after(p).ends_page).collect();
+        let mut next = 1;
+        for block in &blocks {
+            let lines: Vec<_> = block.split_inclusive(|p| after(p).ends_line).collect();
+            // Where the first line starts in lowercase too, that says nothing.
+            let small = |line: &&[&str]| {
+                let first = line[0].chars().find(|c| c.is_alphanumeric());
+                first.is_some_and(char::is_lowercase)
+            };
+            let wrapped = !small(&lines[0]) && lines.iter().any(small);
+            let together = whole(block) && blocks.len() > 1;
+            let parts = if together || wrapped {
+                vec![*block]
+            } else {
+                lines
+            };
+            for part in parts {
+                let last = next + part.len() as u32 - 1;
+                pages.push(Page {
+                    span: Span { first: next, last },
+                    words: words(part),
+                    whole: whole(part),
+                });
+                next = last + 1;
+            }
+        }
+        pages
     }
 
     pub fn last(&self) -> u32 {
@@ -162,6 +232,22 @@ impl Manuscript {
     }
 }
 
+struct After {
+    ends_line: bool,
+    ends_page: bool,
+}
+
+/// What comes after the last word of a piece.
+fn after(piece: &str) -> After {
+    let last = piece.rfind(char::is_alphanumeric).unwrap_or_default();
+    let mut lines = piece[last..].split_inclusive('\n');
+    After {
+        ends_line: lines.next().is_some_and(|rest| rest.ends_with('\n')),
+        // What follows the last break may only be the space before the next piece.
+        ends_page: lines.any(|line| line.ends_with('\n') && line.trim().is_empty()),
+    }
+}
+
 /// Words that are read aloud. A lone dash or star is none.
 pub fn count_words(text: &str) -> usize {
     text.split_whitespace().filter(|w| sayable(w)).count()
@@ -209,7 +295,7 @@ fn cue(text: &str, wanted: &str) -> Option<String> {
 }
 
 /// Where a new piece may start.
-fn cuts(text: &str) -> Vec<usize> {
+fn cuts(text: &str, by_line: bool) -> Vec<usize> {
     let mut cuts = Vec::new();
     let mut paragraph: Option<usize> = None;
     let mut at = 0;
@@ -217,7 +303,7 @@ fn cuts(text: &str) -> Vec<usize> {
         let apart = line.trim_start().starts_with('>');
         if apart || line.trim().is_empty() {
             if let Some(start) = paragraph.take() {
-                sentences(text, start, at, &mut cuts);
+                sentences(text, start..at, by_line, &mut cuts);
             }
         } else if paragraph.is_none() {
             paragraph = Some(at);
@@ -229,28 +315,31 @@ fn cuts(text: &str) -> Vec<usize> {
         at += line.len();
     }
     if let Some(start) = paragraph {
-        sentences(text, start, at, &mut cuts);
+        sentences(text, start..at, by_line, &mut cuts);
     }
     cuts
 }
 
-/// The start of each sentence but the first, in the paragraph from `start` to
-/// `end`. A wrong guess does no harm: it only moves a place where a scene may
-/// start.
-fn sentences(text: &str, start: usize, end: usize, cuts: &mut Vec<usize>) {
-    let paragraph = &text[start..end];
+/// The start of each sentence but the first in the paragraph `at`, and of each line
+/// if those count. A wrong guess does no harm: it only moves a place where a scene
+/// may start.
+fn sentences(text: &str, at: Range<usize>, by_line: bool, cuts: &mut Vec<usize>) {
+    let start = at.start;
+    let paragraph = &text[at];
     let mut begins = 0;
     let mut stars = 0;
     for (i, word) in split_words(paragraph) {
-        let next = paragraph[i + word.len()..].trim_start();
+        let rest = &paragraph[i + word.len()..];
+        let next = rest.trim_start();
+        let space = &rest[..rest.len() - next.len()];
         stars += word.matches('*').count();
         let closed = word.trim_end_matches(['"', '\'', '”', '’', ')', ']', '*', '_', '»']);
         let ends = closed.ends_with(['.', '!', '?', '…'])
             && !next.starts_with(char::is_lowercase)
-            && !next.is_empty()
             && !abbreviated(closed);
+        let ends = ends || (by_line && space.contains('\n'));
         // Never inside `*stars*`, which would no longer be a pair.
-        if ends && stars % 2 == 0 {
+        if ends && !next.is_empty() && stars % 2 == 0 {
             let cut = paragraph.len() - next.len();
             if cut > begins {
                 cuts.push(start + cut);
@@ -333,6 +422,84 @@ mod tests {
             "…! x\u{a0}Y. Z",
         ] {
             assert_eq!(self::pieces(odd).concat(), odd);
+        }
+    }
+
+    /// Each page as its pieces, and whether it is one picture.
+    fn pages(text: &str, pace: u32) -> Vec<(String, bool)> {
+        let manuscript = Manuscript::by_line(text).unwrap();
+        let pieces: Vec<_> = manuscript.pieces().map(str::trim).collect();
+        assert_eq!(manuscript.pieces().collect::<String>(), text);
+        let mut next = 1;
+        let mut pages = Vec::new();
+        for page in manuscript.pages(pace) {
+            assert_eq!(page.span.first, next);
+            next = page.span.last + 1;
+            let part = &pieces[page.span.first as usize - 1..page.span.last as usize];
+            pages.push((part.join("|"), page.whole));
+        }
+        assert_eq!(next, manuscript.last() + 1);
+        pages
+    }
+
+    fn all_whole(text: &str) -> Vec<String> {
+        let pages = pages(text, 8);
+        assert!(pages.iter().all(|(_, whole)| *whole), "{pages:?}");
+        pages.into_iter().map(|(page, _)| page).collect()
+    }
+
+    #[test]
+    fn a_short_page_between_blank_lines_is_one_picture() {
+        let text = "\n\nUp, Tom!\n  Hop, hop.\r\n \r\n\nHop.\n\n* * *\n\nHop.\n\n\
+                    > La la\n> la\n\nNight *night,\nTom*\n";
+        assert_eq!(
+            all_whole(text),
+            [
+                "Up, Tom!|Hop, hop.",
+                "Hop.\n\n* * *",
+                "Hop.",
+                "> La la|> la",
+                // A pair of stars is never torn.
+                "Night *night,\nTom*",
+            ]
+        );
+    }
+
+    #[test]
+    fn each_line_is_a_page_without_blank_lines_or_where_there_are_too_many() {
+        let text = "Red ball\nBlue ball. Big ball!\n".repeat(5);
+        let lines = ["Red ball", "Blue ball.|Big ball!"].repeat(5);
+        assert_eq!(all_whole(&text), lines);
+        assert_eq!(all_whole(&text[..30]), lines[..2]);
+        assert_eq!(all_whole("red ball\nblue ball"), ["red ball", "blue ball"]);
+        // Two lines between blank ones are few enough for one picture.
+        let pages = all_whole(&format!("Play!\n\nRed ball\nBlue ball\n\n{text}"));
+        assert_eq!(pages[..2], ["Play!", "Red ball|Blue ball"]);
+        assert_eq!(pages[2..], lines);
+    }
+
+    #[test]
+    fn a_long_page_is_for_the_planner_to_cut() {
+        let wrapped = "The bear went up and up the hill to see what was there, and\n\
+                       he saw a bee. Then the\nBear went all the way home again to bed.\n";
+        let long = "One two three four five. ".repeat(5);
+        for text in [wrapped, &long] {
+            let pages = pages(text, 8);
+            assert_eq!(pages.len(), 1, "{pages:?}");
+            assert!(!pages[0].1, "{pages:?}");
+        }
+        // Nobody could cut this one.
+        assert!(pages(&"word ".repeat(30), 8)[0].1);
+    }
+
+    #[test]
+    fn by_line_there_are_more_places_to_cut_and_none_is_lost() {
+        for text in [TEXT, "Mr.\nFox ran. He\nsat"] {
+            let usual = Manuscript::new(text).unwrap();
+            let by_line = Manuscript::by_line(text).unwrap();
+            assert!(usual.ends.iter().all(|end| by_line.ends.contains(end)));
+            assert!(by_line.ends.len() > usual.ends.len());
+            assert!(usual.pages(8).is_empty());
         }
     }
 

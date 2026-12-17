@@ -18,31 +18,41 @@ pub struct Run {
     pub emphasis: bool,
 }
 
+/// The lines of a paragraph are joined: where they break only suits the file.
 pub fn words(text: &str) -> Vec<Block> {
+    blocks(text, " ")
+}
+
+/// As [`words`], for a text whose line breaks are the author's. They stay in the
+/// runs, as `\n`.
+pub fn words_by_line(text: &str) -> Vec<Block> {
+    blocks(text, "\n")
+}
+
+fn blocks(text: &str, between: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
-    // The lines of a paragraph are joined: where they break only suits the file.
     let mut paragraph: Vec<&str> = Vec::new();
     for line in text.lines().map(str::trim) {
         if let Some(apart) = line.strip_prefix('>') {
-            end(&mut paragraph, &mut blocks);
+            end(&mut paragraph, between, &mut blocks);
             let line = runs(apart.trim());
             match blocks.last_mut() {
                 Some(Block::SetApart(lines)) => lines.push(line),
                 _ => blocks.push(Block::SetApart(vec![line])),
             }
         } else if line.is_empty() {
-            end(&mut paragraph, &mut blocks);
+            end(&mut paragraph, between, &mut blocks);
         } else {
             paragraph.push(line);
         }
     }
-    end(&mut paragraph, &mut blocks);
+    end(&mut paragraph, between, &mut blocks);
     blocks
 }
 
-fn end(paragraph: &mut Vec<&str>, blocks: &mut Vec<Block>) {
+fn end(paragraph: &mut Vec<&str>, between: &str, blocks: &mut Vec<Block>) {
     if !paragraph.is_empty() {
-        blocks.push(Block::Paragraph(runs(&paragraph.join(" "))));
+        blocks.push(Block::Paragraph(runs(&paragraph.join(between))));
         paragraph.clear();
     }
 }
@@ -109,6 +119,17 @@ mod tests {
             ]
         );
         assert!(words(" \n\n").is_empty());
+    }
+
+    #[test]
+    fn by_line_the_breaks_inside_a_paragraph_stay() {
+        assert_eq!(
+            words_by_line("Milk!\n  Lap, *lap,\nlap*.\r\n\n> Yum\n"),
+            [
+                Block::Paragraph(vec![plain("Milk!\nLap, "), strong("lap,\nlap"), plain(".")]),
+                Block::SetApart(vec![vec![plain("Yum")]]),
+            ]
+        );
     }
 
     #[test]

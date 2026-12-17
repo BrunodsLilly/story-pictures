@@ -1,5 +1,6 @@
 //! Types and rules. No network, no disk, no knowledge of any adapter.
 
+mod audience;
 mod cast;
 mod image;
 mod manuscript;
@@ -9,14 +10,15 @@ mod story;
 mod values;
 mod words;
 
+pub use audience::{Audience, Pace};
 pub use cast::{CastMember, MAX_CHARACTERS, MAX_OBJECT_SHEETS, cast, fits};
 pub use image::{Image, ImageFormat, SizeLimit};
-pub use manuscript::{MOST_WORDS, Manuscript, PlannedScene, Span, count_words, far_off};
+pub use manuscript::{MOST_WORDS, Manuscript, Page, PlannedScene, Span, count_words, far_off};
 pub use matching::{Matched, match_scenes};
 pub use scene::{RemovedScene, Scene, SceneId, SceneName, SceneRef, WrittenScene};
 pub use story::{Attempt, NewAttempt, Session, Sheet, Story, Subject, SubjectKind};
 pub use values::{ApiKey, Cost, PictureName, Provider, Slug, one_line, plain_text};
-pub use words::{Block, Line, Run, words};
+pub use words::{Block, Line, Run, words, words_by_line};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DomainError {
@@ -37,6 +39,8 @@ pub enum DomainError {
         scenes: Vec<u32>,
         saved: Vec<SceneId>,
     },
+    #[error("a book cannot be for '{0}'")]
+    BadAudience(String),
     #[error("'{0}' is not a valid picture name")]
     BadPictureName(String),
     #[error("{0} is empty")]
