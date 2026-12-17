@@ -30,6 +30,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("keychain", &["domain", "ports"]),
         ("shrink", &["domain", "ports"]),
         ("sqlite", &["domain", "ports"]),
+        ("xai", &["domain", "https", "ports"]),
         (
             "bootstrap",
             &[

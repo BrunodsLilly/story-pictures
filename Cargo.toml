@@ -23,6 +23,7 @@ anthropic = { path = "adapters/driven/anthropic" }
 gemini = { path = "adapters/driven/gemini" }
 keychain = { path = "adapters/driven/keychain" }
 shrink = { path = "adapters/driven/shrink" }
+xai = { path = "adapters/driven/xai" }
 bootstrap = { path = "bootstrap" }
 
 base64 = "0.23"
