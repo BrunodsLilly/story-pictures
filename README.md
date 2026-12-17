@@ -47,6 +47,34 @@ Everything is saved as it is made. To go on after a stop, run the same command. 
 
 To try real planning without paying for pictures, add `--painter pretend`.
 
+### For a toddler
+
+For a child of about one and a half, say so:
+
+```bash
+story make pip.txt --for toddler
+```
+
+Write the text page by page, with a blank line after each page:
+
+```
+Good morning, Pip.
+Good morning, Mama.
+
+Milk!
+Lap, lap, lap.
+```
+
+- **Each short page is one picture.** With no blank line in the text, each line is one. Only a page of more than about 24 words is cut, into about 8 words for each picture. `--words 5` changes that, down to 3; every other book needs at least 10.
+- **The pictures are simpler:** one clear action, one or two big friendly faces, bold shapes, bright warm colors, a plain background, and nothing scary. As always, what you type and a style that is saved come first.
+- **The words in the booklet are large,** and each line stays a line, as you typed it.
+
+Put only what you read aloud in the file, without a title or page numbers, because every word is printed.
+
+Once the book is planned, the app remembers that it is for a toddler: going on, changes and `story book` need no `--for`. The next `--session` of the story is for a toddler too, unless you say `--for child`, which is the usual kind of book. Only a pace that you gave with `--words` must be given again.
+
+A planned book cannot be turned into the other kind. The app says so and changes nothing, so no approved sheet or picture is lost. To make both from one text, give the second its own name: `story make pip.txt --for toddler --story pip-toddler`. A new session of a story that has approved sheets can be for a toddler. It keeps the style and the sheets of the story, and a price is still asked for whatever is new.
+
 ## Who thinks and who draws
 
 Nobody works for money until you choose them. The two are chosen apart and can come from different companies:
@@ -176,14 +204,14 @@ You can also give scenes ids of your own, with lowercase letters, digits and hyp
 
 A scene that you take out of the file keeps its pictures, and gets them back if you put it back. No picture file is ever deleted.
 
-In a library from before scenes had ids, the scene that was number 4 is called `old-4`. The first command that opens such a library converts it, and an older version of this app can then no longer open it.
+In a library from before scenes had ids, the scene that was number 4 is called `old-4`. The first command that opens such a library converts it, and an older version of this app can then no longer open it. The same goes for a library from before books for toddlers: nothing in it changes, and all its books are for a child.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `story settings` | Shows who thinks and who draws when a command does not say. `--thinker <name>` and `--painter <name>` save another choice. |
-| `story make <text>` | Makes a booklet from a plain text, with your yes at each stop. Run it again to go on. |
+| `story make <text>` | Makes a booklet from a plain text, with your yes at each stop. Run it again to go on. `--for toddler` makes one for a toddler. |
 | `story key set <name>` | Stores the API key of `gemini`, `anthropic` or `xai` in the Keychain. |
 | `story import <file>` | Loads a story and one session. Run it again after editing the file. |
 | `story scenes <story> <session>` | Shows each scene's number, id and picture. |

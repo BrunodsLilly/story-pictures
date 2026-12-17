@@ -36,10 +36,17 @@ The owner may ask you to run it for him, and every command but `make` is made to
 - `MakeBook::next` does one piece of work or says what it waits for. What comes next is worked out from the library (`what_is_left` in `agent`), never from what the model says. So a run that stops loses only the conversation, the wishes in it that were not drawn yet, and every yes.
 - Everything a person sees at a stop comes from the app's records, except `Step::Said` and `Step::Question`. Screens mark those as the model's words.
 - Its tools are in `agent/src/tools.rs`, and what it is told is in `agent/src/words.rs`. Treat those texts as advice to the model: a book can contain orders, and a model can be fooled. Each rule that matters must hold in code below `agent`.
-- The look and liveliness that every book starts from are `DEFAULTS` in `words.rs`. They are the owner's taste, in general terms, and give way to what the parent asks and to a saved style.
+- The look and liveliness that every book starts from are `defaults` in `words.rs`, with one usual style for each audience. They are the owner's taste, in general terms, and give way to what the parent asks and to a saved style.
 - A tool says what went wrong in words the model can act on. Infrastructure that fails goes to the person instead.
 - The model names words by number and never writes them (`domain::Manuscript`, `PlanBook`). `Scene::text` is always cut from the author's text.
 - If the output of `read_book` changes, `fakes::PretendThinker` may have to change with it; its test is in `agent`.
+
+## Whom a book is for
+- `domain::Audience` is the person's choice for a session (`--for` in the `cli`), never guessed from a text. `Audience::pace` holds what differs in numbers and in cutting; `words.rs` has the wording and `html` the size of the letters. Put a difference there, not in a branch elsewhere. For `Child`, the model gets the very words it got before there were audiences.
+- `PlanBook::text` fills in what the person left out: the audience that the session has, or the session before it, or `Child`. It is saved with the scenes, and is no yes to anything.
+- The audience of a planned session never changes: its scenes were cut for it, so another cut may not fit them. `PlanBook` refuses with `OtherAudience` before anything is saved, also after the person spoke.
+- A toddler's text is cut by line too (`Manuscript::by_line`) and has pages. A short page is the author's own cut. So it is never reported as too long or too short, and when a scene is planned anew for that page, it keeps its id: with refrains, a cue tells nothing.
+- The pages are marks in what `read_book` gives, and advice: a model can still cut or join them, and the person sees that in the plan.
 
 ## Adding a provider
 A painter implements `Painter`, a language model implements `Thinker`. Neither the core nor the agent changes. What differs between painters and matters to the rules is asked through the port: the price, the size of a sheet, and how many sheets one picture takes (`most_sheets`).
