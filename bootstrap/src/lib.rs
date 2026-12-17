@@ -1,10 +1,12 @@
 //! The only crate that knows the driven adapters. It plugs them into the use
 //! cases and hands the driving ports to an app.
 
+mod choices;
+
 use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use agent::{Agent, Runs};
-use domain::Provider;
+use anthropic::ClaudeThinker;
 use fakes::{PretendPainter, PretendThinker};
 use files::PictureFolder;
 use gemini::{GeminiPainter, GeminiThinker};
@@ -20,46 +22,15 @@ use ports::{
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
 use usecases::{Budgets, Quotes, UseCases};
+use xai::{GrokPainter, GrokThinker};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PainterChoice {
-    /// Placeholder pictures. Free, and needs no key.
-    Pretend,
-    /// Google's Nano Banana 3. Paid, and needs a key.
-    Gemini,
-}
-
-/// Who reads a text and plans its pictures. Chosen apart from who draws, so the
-/// two can come from different providers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThinkerChoice {
-    /// Only counts words. Free, and needs no key.
-    Pretend,
-    /// Google's Gemini 4 Hydrogen. Paid, and needs a key.
-    Gemini,
-}
-
-/// Who can be paid, and so needs a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Paid {
-    Gemini,
-}
-
-impl Paid {
-    pub fn provider(self) -> Provider {
-        match self {
-            Self::Gemini => gemini::GOOGLE.provider(),
-        }
-    }
-}
+pub use choices::{Choice, Chosen, Paid, PainterChoice, Settings, ThinkerChoice};
 
 pub struct Config {
     /// The folder that holds everything.
     pub home: PathBuf,
-    /// Without one, the real library opens but nothing can be drawn.
-    pub painter: Option<PainterChoice>,
-    /// Without one, everything works but the agent.
-    pub thinker: Option<ThinkerChoice>,
+    /// Who works now. What is saved in [`Settings`] has no effect by itself.
+    pub chosen: Chosen,
     /// Where API keys are kept: [`keychain`] on a Mac.
     pub keys: Arc<dyn KeyStore>,
     /// Addresses to use instead of the providers' own, for tests.
@@ -100,38 +71,33 @@ pub fn keychain() -> Arc<dyn KeyStore> {
 /// Fails if a choice cannot work here, such as a provider that exists only on
 /// another kind of device.
 pub fn start(config: Config) -> PortResult<App> {
-    let thinker: Option<Arc<dyn Thinker>> = match config.thinker {
-        None => None,
-        Some(ThinkerChoice::Pretend) => {
-            if config.painter.is_some_and(|p| p != PainterChoice::Pretend) {
-                let why = "a pretend plan is not worth real pictures: use the pretend painter";
-                return Err(PortError::new("starting", why));
-            }
-            Some(Arc::new(PretendThinker))
-        }
-        Some(ThinkerChoice::Gemini) => {
-            let thinker = GeminiThinker::new(config.keys.clone());
-            Some(Arc::new(match config.elsewhere.get(&Paid::Gemini) {
-                Some(url) => thinker.at(url),
-                None => thinker,
-            }))
-        }
+    config.chosen.check()?;
+    let keys = || config.keys.clone();
+    let url = |paid: Paid| match config.elsewhere.get(&paid) {
+        Some(url) => url,
+        None => paid.service().base_url,
     };
-    // Pretend pictures get their own library, so they never count as drawn in the real one.
-    let (home, painter): (PathBuf, Option<Arc<dyn Painter>>) = match config.painter {
-        None => (config.home, None),
-        Some(PainterChoice::Pretend) => (
-            config.home.join("pretend"),
-            Some(Arc::new(PretendPainter::default())),
-        ),
-        Some(PainterChoice::Gemini) => {
-            let painter = GeminiPainter::new(config.keys.clone());
-            let painter = match config.elsewhere.get(&Paid::Gemini) {
-                Some(url) => painter.at(url),
-                None => painter,
-            };
-            (config.home, Some(Arc::new(painter)))
+    let thinker = config.chosen.thinker.map(|choice| -> Arc<dyn Thinker> {
+        match choice {
+            ThinkerChoice::Pretend => Arc::new(PretendThinker),
+            ThinkerChoice::Gemini => Arc::new(GeminiThinker::new(keys()).at(url(Paid::Gemini))),
+            ThinkerChoice::Anthropic => {
+                Arc::new(ClaudeThinker::new(keys()).at(url(Paid::Anthropic)))
+            }
+            ThinkerChoice::Xai => Arc::new(GrokThinker::new(keys()).at(url(Paid::Xai))),
         }
+    });
+    let painter = config.chosen.painter.map(|choice| -> Arc<dyn Painter> {
+        match choice {
+            PainterChoice::Pretend => Arc::new(PretendPainter::default()),
+            PainterChoice::Gemini => Arc::new(GeminiPainter::new(keys()).at(url(Paid::Gemini))),
+            PainterChoice::Xai => Arc::new(GrokPainter::new(keys()).at(url(Paid::Xai))),
+        }
+    });
+    // Pretend pictures get their own library, so they never count as drawn in the real one.
+    let home = match config.chosen.painter {
+        Some(PainterChoice::Pretend) => config.home.join("pretend"),
+        _ => config.home,
     };
     std::fs::create_dir_all(&home).map_err(|e| PortError::new("creating the library", e))?;
     let pictures = home.join("pictures");

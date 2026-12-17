@@ -126,17 +126,21 @@ name = "bootstrap"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "anthropic",
  "domain",
  "fakes",
  "files",
  "gemini",
  "html",
+ "https",
  "keychain",
  "person",
  "ports",
  "shrink",
  "sqlite",
+ "tempfile",
  "usecases",
+ "xai",
 ]
 
 [[package]]
@@ -252,12 +256,14 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 name = "cli"
 version = "0.1.0"
 dependencies = [
+ "anthropic",
  "base64",
  "bootstrap",
  "clap",
  "domain",
  "fakes",
  "gemini",
+ "https",
  "image",
  "ports",
  "rpassword",
@@ -265,6 +271,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "toml",
+ "xai",
 ]
 
 [[package]]
@@ -377,7 +384,9 @@ version = "0.1.0"
 dependencies = [
  "domain",
  "ports",
+ "serde",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -1258,7 +1267,6 @@ dependencies = [
  "fakes",
  "https",
  "ports",
- "serde",
  "serde_json",
 ]
 

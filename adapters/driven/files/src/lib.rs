@@ -1,4 +1,6 @@
-//! Pictures as plain files in one folder.
+//! Pictures as plain files in one folder, and the saved choices in a small one.
+
+mod choices;
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -8,6 +10,8 @@ use std::{
 
 use domain::{Image, PictureName};
 use ports::driven::{PictureStore, PortError, PortResult};
+
+pub use choices::ChoiceFile;
 
 pub struct PictureFolder {
     root: PathBuf,

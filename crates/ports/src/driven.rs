@@ -85,6 +85,22 @@ pub trait KeyStore: Send + Sync {
     fn load(&self, provider: &Provider) -> PortResult<Option<ApiKey>>;
 }
 
+/// Who works when the person names nobody, by the names that `bootstrap` gives
+/// them. Not a yes to anything, and never a key.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedChoices {
+    pub painter: Option<String>,
+    pub thinker: Option<String>,
+}
+
+pub trait ChoiceStore: Send + Sync {
+    /// Replaces both.
+    fn save(&self, choices: &SavedChoices) -> PortResult<()>;
+    /// Nobody, if nothing was ever saved. Fails if it cannot be read: a choice
+    /// must not get lost without a word.
+    fn load(&self) -> PortResult<SavedChoices>;
+}
+
 pub trait Shrinker: Send + Sync {
     /// A smaller copy that fits the limit, or None if the picture already does.
     /// A drawing (SVG) has no pixels to lose, so it always fits.

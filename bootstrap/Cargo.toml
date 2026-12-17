@@ -9,16 +9,22 @@ workspace = true
 
 [dependencies]
 agent.workspace = true
+anthropic.workspace = true
 domain.workspace = true
 fakes.workspace = true
 files.workspace = true
 gemini.workspace = true
 html.workspace = true
+https.workspace = true
 person.workspace = true
 ports.workspace = true
 shrink.workspace = true
 sqlite.workspace = true
 usecases.workspace = true
+xai.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keychain.workspace = true

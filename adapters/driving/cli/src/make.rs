@@ -3,16 +3,16 @@
 
 use std::{error::Error, fs, io, path::PathBuf};
 
-use bootstrap::{App, ThinkerChoice};
-use clap::{Args, ValueEnum};
+use bootstrap::{App, Choice, ThinkerChoice};
+use clap::Args;
 use domain::{Cost, Slug, SubjectKind};
 use ports::driving::{
     AppError, BookPlan, BookText, Drawings, Price, RunId, Step, ThinkingAsk, ThinkingLimit,
 };
 
 use crate::{
-    PainterName, Surroundings, booklet_paths, paid, pretend_note, read_answer, save_booklets,
-    warn_outdated,
+    Surroundings, booklet_paths, paid, read_answer, save_booklets, warn_outdated,
+    who::{self, Draws, Typed},
 };
 
 #[derive(Args)]
@@ -20,8 +20,8 @@ pub struct Make {
     /// The text, as plain text. Its words are printed exactly as they are
     file: PathBuf,
     /// Who reads the text and plans the pictures
-    #[arg(long, value_enum)]
-    thinker: Option<ThinkerName>,
+    #[arg(long, value_parser = who::choice::<ThinkerChoice>())]
+    pub thinker: Option<Typed<ThinkerChoice>>,
     /// About how many words go with each picture
     #[arg(long, default_value_t = 40)]
     words: u32,
@@ -37,22 +37,7 @@ pub struct Make {
     out: Option<PathBuf>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum ThinkerName {
-    /// A free stand-in that only counts words
-    Pretend,
-    /// Google's Gemini 4 Hydrogen, paid for with your API key
-    Gemini,
-}
-
 impl Make {
-    pub fn thinker(&self) -> Option<ThinkerChoice> {
-        self.thinker.map(|name| match name {
-            ThinkerName::Pretend => ThinkerChoice::Pretend,
-            ThinkerName::Gemini => ThinkerChoice::Gemini,
-        })
-    }
-
     fn text(&self) -> Result<BookText, Box<dyn Error>> {
         let named = |why: &str| format!("{}: {why}", self.file.display());
         let bytes = fs::read(&self.file).map_err(|e| named(&e.to_string()))?;
@@ -81,13 +66,6 @@ fn short(name: &str) -> String {
     words.join("-").to_ascii_lowercase()
 }
 
-const WHO_MAKES: &str = "say who thinks and who draws:
-  --thinker pretend   free, but only counts words
-  --thinker gemini    Google's Gemini 4 Hydrogen, paid for with your API key
-  --painter pretend   free placeholder cards, in their own library
-  --painter gemini    Google's Nano Banana 3, paid for with your API key
-Nothing is spent before you say yes to a price or a limit";
-
 const STOPPED: &str = "Stopped. Everything that was made is kept. Run the same command to go on.";
 
 const APPROVE: &str = "Approve this picture? [y, o to open it, what to change, or Return to stop]";
@@ -97,7 +75,7 @@ struct Talk<'a, 'b> {
     app: &'a App,
     run: RunId,
     around: &'a mut Surroundings<'b>,
-    painter: Option<PainterName>,
+    draws: Draws,
 }
 
 /// What a person typed at a stop.
@@ -127,12 +105,14 @@ impl Answer {
 pub fn make(
     app: &App,
     around: &mut Surroundings<'_>,
-    painter: Option<PainterName>,
+    draws: Draws,
+    saved: Option<ThinkerChoice>,
     order: Make,
 ) -> Result<(), Box<dyn Error>> {
-    if painter.is_none() || order.thinker.is_none() {
-        return Err(WHO_MAKES.into());
-    }
+    let thinker = who::thinks(order.thinker, saved);
+    let (Some(thinker), Some(painter)) = (thinker, draws.painter) else {
+        return Err(who::painters_and_thinkers().into());
+    };
     let text = order.text()?;
     let (story, session) = (text.story.clone(), text.session);
     let run = app.agent.start(text)?;
@@ -141,8 +121,13 @@ pub fn make(
         app,
         run,
         around,
-        painter,
+        draws,
     };
+    talk.line(&format!(
+        "Planned by {}, drawn by {}.",
+        thinker.called(),
+        painter.called()
+    ))?;
     loop {
         let go_on = match app.agent.next(&talk.run)? {
             Step::Thinking => talk.line("Thinking. This can take a minute or two.")?,
@@ -210,7 +195,7 @@ pub fn make(
                 }
             }
             Step::Finished(book) => {
-                warn_outdated(&book.print.outdated, painter, &story, session);
+                warn_outdated(&book.print.outdated, draws, &story, session);
                 talk.line("")?;
                 save_booklets(
                     talk.around,
@@ -332,7 +317,7 @@ impl Talk<'_, '_> {
             pictures,
             ..
         } = price;
-        let note = pretend_note(self.painter);
+        let note = self.draws.note();
         let what = match drawings {
             Drawings::Sheets(subjects) => {
                 let names: Vec<_> = subjects.iter().map(|s| s.name.as_str()).collect();

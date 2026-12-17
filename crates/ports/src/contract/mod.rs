@@ -7,7 +7,7 @@ use domain::{
     SceneId, Session, Sheet, Slug, Story, Subject, SubjectKind,
 };
 
-use crate::driven::{KeyStore, Library, PictureStore};
+use crate::driven::{ChoiceStore, KeyStore, Library, PictureStore, SavedChoices};
 
 pub use thinker::{Reply, thinker};
 
@@ -52,6 +52,23 @@ pub fn key_store(keys: &dyn KeyStore) {
     keys.save(&one, &key("second")).unwrap();
     assert!(keys.load(&one).unwrap() == Some(key("second")));
     assert!(keys.load(&other).unwrap() == Some(key("theirs")));
+}
+
+pub fn choice_store(store: &dyn ChoiceStore) {
+    let choices = |painter: Option<&str>, thinker: Option<&str>| SavedChoices {
+        painter: painter.map(str::to_owned),
+        thinker: thinker.map(str::to_owned),
+    };
+    assert_eq!(store.load().unwrap(), choices(None, None));
+    for saved in [
+        choices(Some("acme"), Some("zenith")),
+        choices(None, Some("a \"b\"\n")),
+        choices(Some("zenith"), None),
+        choices(None, None),
+    ] {
+        store.save(&saved).unwrap();
+        assert_eq!(store.load().unwrap(), saved);
+    }
 }
 
 pub fn library(library: &dyn Library) {

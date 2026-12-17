@@ -21,9 +21,12 @@ serde.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+anthropic = { workspace = true, features = ["testing"] }
 base64.workspace = true
 fakes.workspace = true
 gemini = { workspace = true, features = ["testing"] }
+https = { workspace = true, features = ["testing"] }
 image.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+xai = { workspace = true, features = ["testing"] }

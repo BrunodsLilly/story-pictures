@@ -4,6 +4,7 @@ mod make;
 mod story_file;
 #[cfg(test)]
 mod tests;
+mod who;
 
 use std::{
     collections::HashMap,
@@ -17,8 +18,8 @@ use std::{
     sync::Arc,
 };
 
-use bootstrap::{App, Config, Paid, PainterChoice};
-use clap::{Parser, Subcommand, ValueEnum};
+use bootstrap::{App, Choice, Chosen, Config, Paid, PainterChoice, Settings, ThinkerChoice};
+use clap::{Parser, Subcommand};
 use domain::{Attempt, Cost, SceneName, SceneRef, Slug};
 use ports::{
     driven::KeyStore,
@@ -27,6 +28,7 @@ use ports::{
         SessionState, SheetSelection,
     },
 };
+use who::{Draws, Typed};
 
 #[derive(Parser)]
 #[command(
@@ -37,37 +39,13 @@ struct Args {
     /// Folder for stories and pictures
     #[arg(long, env = "STORY_HOME", global = true)]
     home: Option<PathBuf>,
-    /// Who draws. Only `make`, `draw` and `sheets` need it, except that pretend pictures have their
-    /// own library: to work there, give `--painter pretend` to every command
-    #[arg(long, value_enum, global = true)]
-    painter: Option<PainterName>,
+    /// Who draws in this command, whoever is saved. Only `make`, `draw` and `sheets` need it,
+    /// except that pretend pictures have their own library: to work there, give
+    /// `--painter pretend` to every command, or save it with `story settings`
+    #[arg(long, value_parser = who::choice::<PainterChoice>(), global = true)]
+    painter: Option<Typed<PainterChoice>>,
     #[command(subcommand)]
     command: Command,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum PainterName {
-    /// Free placeholder cards
-    Pretend,
-    /// Google's Nano Banana 3, paid for with your API key
-    Gemini,
-}
-
-impl PainterName {
-    fn choice(self) -> PainterChoice {
-        match self {
-            Self::Pretend => PainterChoice::Pretend,
-            Self::Gemini => PainterChoice::Gemini,
-        }
-    }
-}
-
-/// What to add to a suggested command so that it finds the same library.
-fn library_option(painter: Option<PainterName>) -> &'static str {
-    match painter {
-        Some(PainterName::Pretend) => " --painter pretend",
-        Some(PainterName::Gemini) | None => "",
-    }
 }
 
 #[derive(Subcommand)]
@@ -75,24 +53,9 @@ enum KeyCommand {
     /// Ask for an API key, without showing it, and store it in the Keychain
     Set {
         /// Whose key it is
-        #[arg(value_enum, default_value_t = KeyName::Gemini)]
-        provider: KeyName,
+        #[arg(value_parser = who::key_owner(), default_value = "gemini")]
+        provider: Paid,
     },
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum KeyName {
-    /// Google's Gemini, for real pictures
-    Gemini,
-}
-
-impl KeyName {
-    /// What the provider calls itself, and whose key it is.
-    fn known_as(self) -> (&'static str, Paid) {
-        match self {
-            Self::Gemini => ("Gemini", Paid::Gemini),
-        }
-    }
 }
 
 #[derive(Subcommand)]
@@ -101,6 +64,13 @@ enum Command {
     Key {
         #[command(subcommand)]
         command: KeyCommand,
+    },
+    /// Show who thinks and who draws when a command does not say, or save another choice
+    /// with `--thinker` and `--painter`
+    Settings {
+        /// Who reads a text and plans the pictures
+        #[arg(long, value_parser = who::choice::<ThinkerChoice>())]
+        thinker: Option<Typed<ThinkerChoice>>,
     },
     /// Make a picture book from a plain text, or go on with one: a language model
     /// plans it, and you say yes to each price and each sheet
@@ -221,32 +191,48 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
     };
     // Paths are shown to the user, who may be in another folder by then.
     let home = std::path::absolute(home)?;
-    let painter = args.painter;
+    let settings = Settings::of(&home);
+    let saved = match &args.command {
+        Command::Settings { thinker } => {
+            return who::settings(&settings, around, args.painter, *thinker);
+        }
+        // Has nothing to do with who works.
+        Command::Key { .. } => Chosen::default(),
+        _ => settings.load()?,
+    };
+    let draws = Draws::new(args.painter, saved.painter);
+    if let Some(warning) = draws.warning() {
+        eprintln!("{warning}");
+    }
     let app = bootstrap::start(Config {
         home,
-        painter: painter.map(PainterName::choice),
-        thinker: match &args.command {
-            Command::Make(order) => order.thinker(),
-            _ => None,
+        chosen: Chosen {
+            painter: draws.painter,
+            thinker: match &args.command {
+                Command::Make(order) => who::thinks(order.thinker, saved.thinker),
+                _ => None,
+            },
         },
         keys: around.keys.clone(),
         elsewhere: around.elsewhere.clone(),
     })?;
     match args.command {
+        // Done above, before there was an app.
+        Command::Settings { .. } => {}
         Command::Key {
             command: KeyCommand::Set { provider },
         } => {
-            let (name, paid) = provider.known_as();
+            let name = provider.called();
             let key = (around.ask_secret)(&format!("{name} API key (it will not show): "))?;
-            app.person.key.keep(&paid.provider(), &key)?;
+            app.person.key.keep(&provider.provider(), &key)?;
             writeln!(around.out, "Stored in the Keychain.")?;
         }
-        Command::Make(order) => make::make(&app, around, painter, order)?,
+        Command::Make(order) => make::make(&app, around, draws, saved.thinker, order)?,
         Command::Import { file } => {
             let draft = story_file::read(&file)?;
             let (story, session) = (draft.story.slug.clone(), draft.session);
             let imported = app.import.import(draft)?;
-            show_import(around, painter, &story, session, &imported)?;
+            show_import(around, draws, &story, session, &imported)?;
         }
         Command::Scenes { story, session } => {
             let state = app.scenes.scenes(&Slug::parse(&story)?, session)?;
@@ -259,7 +245,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
         } => {
             let subjects = subjects.iter().map(|s| Slug::parse(s));
             let subjects = subjects.collect::<Result<Vec<_>, _>>()?;
-            draw_sheets(&app, around, painter, &Slug::parse(&story)?, subjects, yes)?;
+            draw_sheets(&app, around, draws, &Slug::parse(&story)?, subjects, yes)?;
         }
         Command::Approve { story, subjects } => {
             let story = Slug::parse(&story)?;
@@ -278,13 +264,13 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             yes,
         } => {
             let story = Slug::parse(&story)?;
-            draw(&app, around, painter, &story, session, scene, yes)?;
+            draw(&app, around, draws, &story, session, scene, yes)?;
         }
         Command::Prompts {
             story,
             session,
             scene,
-        } => show_prompts(&app, around, painter, &Slug::parse(&story)?, session, scene)?,
+        } => show_prompts(&app, around, draws, &Slug::parse(&story)?, session, scene)?,
         Command::Use {
             story,
             session,
@@ -332,7 +318,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             };
             // Both are made before either is saved, so they always belong together.
             let (to_print, to_read) = (make(Edition::Print)?, make(Edition::Screen)?);
-            warn_outdated(&to_print.outdated, painter, &story, session);
+            warn_outdated(&to_print.outdated, draws, &story, session);
             save_booklets(around, [(&print, &to_print), (&screen, &to_read)])?;
         }
     }
@@ -364,12 +350,12 @@ fn save_booklets(
 
 fn show_import(
     around: &mut Surroundings<'_>,
-    painter: Option<PainterName>,
+    draws: Draws,
     story: &Slug,
     session: u32,
     imported: &Imported,
 ) -> io::Result<()> {
-    let option = library_option(painter);
+    let option = draws.library_option();
     let scenes = imported.scenes.len();
     writeln!(around.out, "Imported {story}: {scenes} scenes.")?;
     // Of a new session every scene is new, which goes without saying.
@@ -450,24 +436,27 @@ fn beginning(text: &str) -> String {
 fn draw(
     app: &App,
     around: &mut Surroundings<'_>,
-    painter: Option<PainterName>,
+    draws: Draws,
     story: &Slug,
     session: u32,
     scene: Option<SceneRef>,
     yes: bool,
 ) -> Result<(), Box<dyn Error>> {
+    if yes {
+        draws.allow_yes()?;
+    }
     let selection = scene.map_or(Selection::Missing, Selection::Scene);
     let plan = match app.draw.plan(story, session, selection) {
-        Err(AppError::NoPainter) => return Err(who_draws(story, session).into()),
+        Err(AppError::NoPainter) => return Err(who_draws(draws, story, session).into()),
         other => other?,
     };
-    warn_outdated(&plan.outdated, painter, story, session);
+    warn_outdated(&plan.outdated, draws, story, session);
     if plan.scenes.is_empty() {
         writeln!(around.out, "Every scene already has a picture.")?;
         return Ok(());
     }
     let total = plan.scenes.len();
-    let note = pretend_note(painter);
+    let note = draws.note();
     writeln!(around.out, "{total} to draw, about {}.{note}", plan.cost)?;
     if !yes && plan.cost > Cost::ZERO && !confirm(around)? {
         writeln!(around.out, "Nothing drawn.")?;
@@ -492,18 +481,21 @@ fn draw(
 fn draw_sheets(
     app: &App,
     around: &mut Surroundings<'_>,
-    painter: Option<PainterName>,
+    draws: Draws,
     story: &Slug,
     subjects: Vec<Slug>,
     yes: bool,
 ) -> Result<(), Box<dyn Error>> {
+    if yes {
+        draws.allow_yes()?;
+    }
     let selection = if subjects.is_empty() {
         SheetSelection::Missing
     } else {
         SheetSelection::These(subjects)
     };
     let plan = match app.draw_sheets.plan(story, selection) {
-        Err(AppError::NoPainter) => return Err(PAINTERS.trim_end().into()),
+        Err(AppError::NoPainter) => return Err(who::painters().into()),
         other => other?,
     };
     if plan.subjects.is_empty() {
@@ -513,7 +505,7 @@ fn draw_sheets(
     let names: Vec<_> = plan.subjects.iter().map(|s| s.slug.as_str()).collect();
     let names = names.join(" ");
     let total = plan.subjects.len();
-    let note = pretend_note(painter);
+    let note = draws.note();
     writeln!(
         around.out,
         "{total} to draw, about {}: {names}.{note}",
@@ -534,19 +526,12 @@ fn draw_sheets(
             app.pictures.join(new.sheet.file.as_str()).display()
         )?;
     }
-    let option = library_option(painter);
+    let option = draws.library_option();
     writeln!(
         around.out,
         "Look at them, then run:\n  story approve {story} {names}{option}"
     )?;
     Ok(())
-}
-
-fn pretend_note(painter: Option<PainterName>) -> &'static str {
-    match painter {
-        Some(PainterName::Pretend) => " (Pretend pictures.)",
-        Some(PainterName::Gemini) | None => "",
-    }
 }
 
 /// What a finished picture cost, if anything.
@@ -557,17 +542,14 @@ fn paid(cost: Cost) -> String {
     }
 }
 
-const PAINTERS: &str = "say who draws:
-  --painter pretend   free placeholder cards, in their own library
-  --painter gemini    Google's Nano Banana 3, paid for with your API key
-";
-
-fn who_draws(story: &Slug, session: u32) -> String {
+fn who_draws(draws: Draws, story: &Slug, session: u32) -> String {
     format!(
-        "{PAINTERS}\
+        "{}\n\
          Or make the pictures yourself in another app:\n  \
-         story prompts {story} {session}\n  \
-         story use {story} {session} SCENE FILE"
+         story prompts {story} {session}{option}\n  \
+         story use {story} {session} SCENE FILE{option}",
+        who::painters(),
+        option = draws.library_option()
     )
 }
 
@@ -577,15 +559,15 @@ fn who_draws(story: &Slug, session: u32) -> String {
 fn show_prompts(
     app: &App,
     around: &mut Surroundings<'_>,
-    painter: Option<PainterName>,
+    draws: Draws,
     story: &Slug,
     session: u32,
     scene: Option<SceneRef>,
 ) -> Result<(), Box<dyn Error>> {
-    let option = library_option(painter);
+    let option = draws.library_option();
     let selection = scene.map_or(Selection::Missing, Selection::Scene);
     let plan = app.by_hand.prompts(story, session, selection)?;
-    warn_outdated(&plan.outdated, painter, story, session);
+    warn_outdated(&plan.outdated, draws, story, session);
     if plan.scenes.is_empty() {
         writeln!(
             around.out,
@@ -616,11 +598,10 @@ fn show_prompts(
     Ok(())
 }
 
-fn warn_outdated(scenes: &[SceneName], painter: Option<PainterName>, story: &Slug, session: u32) {
-    let (command, option) = match painter {
-        None => ("prompts", ""),
-        Some(PainterName::Pretend) => ("draw", " --painter pretend"),
-        Some(PainterName::Gemini) => ("draw", " --painter gemini"),
+fn warn_outdated(scenes: &[SceneName], draws: Draws, story: &Slug, session: u32) {
+    let (command, option) = match draws.painter {
+        None => ("prompts", draws.library_option()),
+        Some(_) => ("draw", draws.option()),
     };
     for scene in scenes {
         eprintln!(

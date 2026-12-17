@@ -405,3 +405,57 @@ fn another_session_of_a_story_leaves_its_approved_sheets_alone() {
     assert!(told.contains("coat; a red scarf"), "{told}");
     assert!(told.contains("sheets to draw: Someone. About"), "{told}");
 }
+
+#[test]
+fn a_saved_choice_works_without_flags_and_a_flag_still_wins() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    std::fs::write(run.dir.path().join("fen.txt"), TEXT).unwrap();
+    let make = ["make", "fen.txt"];
+    let settings = run.ok(&["settings"]);
+    assert!(settings.contains("Thinker: nobody"), "{settings}");
+    assert!(settings.contains("Painter: nobody"), "{settings}");
+    assert!(run.fails(&make).contains("say who thinks and who draws"));
+
+    // One at a time, and each leaves the other alone.
+    run.ok(&["settings", "--thinker", "pretend"]);
+    assert!(run.fails(&make).contains("say who thinks and who draws"));
+    let told = run.ok(&["settings", "--painter", "pretend"]);
+    assert!(told.contains("Thinker: pretend"), "{told}");
+    assert!(told.contains("Painter: pretend"), "{told}");
+    assert_eq!(run.ok(&["settings"]), told.replace("Saved.\n", ""));
+
+    let out = run.story(&make);
+    let told = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        told.contains("Planned by the pretend thinker, drawn by the pretend painter."),
+        "{told}"
+    );
+    assert!(told.contains("home/pretend/pictures/fen/sheets"), "{told}");
+    // Nobody named this library in the command.
+    let note = String::from_utf8(out.stderr).unwrap();
+    assert!(note.contains("library of pretend pictures"), "{note}");
+    run.ok(&["scenes", "fen", "1"]);
+    let out = run.story(&["--painter", "pretend", "scenes", "fen", "1"]);
+    assert!(out.status.success() && out.stderr.is_empty());
+
+    // Every other painter, and nobody, work in the real library.
+    for painter in ["none", "gemini", "xai"] {
+        let error = run.fails(&["--painter", painter, "scenes", "fen", "1"]);
+        assert!(error.contains("no story called fen"), "{error}");
+    }
+    let error = run.fails(&["make", "fen.txt", "--painter", "xai"]);
+    assert!(error.contains("not worth real pictures"), "{error}");
+    let error = run.fails(&["make", "fen.txt", "--thinker", "none"]);
+    assert!(error.contains("say who thinks"), "{error}");
+    let error = run.fails(&["settings", "--painter", "xai"]);
+    assert!(error.contains("not worth real pictures"), "{error}");
+    // Claude makes no pictures.
+    let error = run.fails(&["settings", "--painter", "anthropic"]);
+    assert!(error.contains("pretend, gemini, xai, none"), "{error}");
+
+    let told = run.ok(&["settings", "--thinker", "none", "--painter", "none"]);
+    assert_eq!(told.matches("nobody saved").count(), 2, "{told}");
+    assert!(run.fails(&make).contains("say who thinks and who draws"));
+}

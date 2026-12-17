@@ -1,10 +1,13 @@
-//! Runs the commands with the real painter against a local stand-in for Google,
-//! a key kept in memory and a temporary library.
+//! Runs the commands with the paid providers against local stand-ins, keys kept
+//! in memory and a temporary library.
+
+mod saved;
 
 use std::path::Path;
 
 use fakes::MemoryKeys;
 use gemini::stand_in::{Answer, StandIn, calls, drawing, picture_reply, says};
+use https::stand_in::nobody;
 
 use super::*;
 
@@ -14,6 +17,8 @@ struct Desk {
     dir: tempfile::TempDir,
     keys: Arc<MemoryKeys>,
     google: StandIn,
+    anthropic: String,
+    xai: String,
 }
 
 impl Desk {
@@ -22,6 +27,9 @@ impl Desk {
             dir: tempfile::tempdir().unwrap(),
             keys: Arc::new(MemoryKeys::default()),
             google,
+            // Never their real addresses.
+            anthropic: nobody(),
+            xai: nobody(),
         }
     }
 
@@ -38,7 +46,11 @@ impl Desk {
                 ask_secret: &|_| Ok(typed.to_owned()),
                 open: &|picture| fs::metadata(picture).map(|_| ()),
                 keys: self.keys.clone(),
-                elsewhere: HashMap::from([(Paid::Gemini, self.google.url().to_owned())]),
+                elsewhere: HashMap::from([
+                    (Paid::Gemini, self.google.url().to_owned()),
+                    (Paid::Anthropic, self.anthropic.clone()),
+                    (Paid::Xai, self.xai.clone()),
+                ]),
             },
         );
         let out = String::from_utf8(out).unwrap();
@@ -74,7 +86,10 @@ fn a_real_picture_needs_a_key_and_a_yes() {
     assert!(!told.contains("test-key"), "{told}");
 
     let told = desk.gemini(&draw, "n\n").unwrap();
-    assert!(told.contains("1 to draw, about $0.05.\n"), "{told}");
+    assert!(
+        told.contains("1 to draw, about $0.05. (By Google's Nano Banana 3.)\n"),
+        "{told}"
+    );
     assert!(told.contains("Nothing drawn."), "{told}");
     assert!(desk.google.received().is_empty());
 
