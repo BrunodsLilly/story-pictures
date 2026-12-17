@@ -129,6 +129,32 @@ fn nothing_is_drawn_before_the_sheet_is_approved() {
 }
 
 #[test]
+fn a_scene_with_too_many_sheets_for_this_painter_gets_no_price() {
+    let (app, painter) = app(PretendPainter::default().taking(1));
+    let mut draft = draft();
+    let mut owl = draft.story.subjects[0].clone();
+    (owl.slug, owl.name) = (slug("owl"), "Owl".into());
+    draft.story.subjects.push(owl);
+    draft.sheets.push((slug("owl"), image("owl")));
+    draft.scenes[1].subjects.push(slug("owl"));
+    let tale = slug("tale");
+    app.import(draft).unwrap();
+    for subject in ["fox", "owl"] {
+        let seen = app.sheet(&tale, &slug(subject)).unwrap().file;
+        app.approve(&tale, &slug(subject), &seen).unwrap();
+    }
+    let error = app.plan(&tale, 1, Selection::Missing).unwrap_err();
+    let expected = AppError::TooManySheets {
+        scene: 2,
+        count: 2,
+        most: 1,
+    };
+    assert_eq!(error, expected);
+    draw(&app, 1).unwrap();
+    assert_eq!(painter.requests().len(), 1);
+}
+
+#[test]
 fn draws_only_what_is_missing_and_sends_the_sheet() {
     let (app, painter) = app(PretendPainter::costing(50_400));
     let tale = ready(&app);

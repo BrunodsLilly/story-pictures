@@ -42,6 +42,9 @@ pub trait Painter: Send + Sync {
     /// The most one sheet should be, so that a request with every sheet a scene
     /// may have still fits.
     fn sheet_limit(&self) -> SizeLimit;
+    /// The most sheets one request may have. A scene with more is refused before
+    /// it has a price.
+    fn most_sheets(&self) -> usize;
     /// Asks once. Never tries again by itself, because the first try may have
     /// been charged.
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting>;

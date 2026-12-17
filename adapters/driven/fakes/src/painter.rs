@@ -10,6 +10,8 @@ pub struct PretendPainter {
     /// Instead of `pretend`.
     model: Option<&'static str>,
     fails_after: Option<usize>,
+    /// Instead of all that a scene may have.
+    most_sheets: Option<usize>,
     requests: Mutex<Vec<PaintRequest>>,
 }
 
@@ -30,6 +32,11 @@ impl PretendPainter {
 
     pub fn called(mut self, model: &'static str) -> Self {
         self.model = Some(model);
+        self
+    }
+
+    pub fn taking(mut self, sheets: usize) -> Self {
+        self.most_sheets = Some(sheets);
         self
     }
 
@@ -57,6 +64,11 @@ impl Painter for PretendPainter {
             long_side: 1_000,
             bytes: 100_000,
         }
+    }
+
+    fn most_sheets(&self) -> usize {
+        self.most_sheets
+            .unwrap_or(domain::MAX_CHARACTERS + domain::MAX_OBJECT_SHEETS)
     }
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {

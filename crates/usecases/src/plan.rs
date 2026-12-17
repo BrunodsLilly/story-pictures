@@ -4,7 +4,7 @@ use domain::{
 };
 use ports::driving::{AppError, AppResult, Book, BookText, Look, PlacedScene, PlanBook, RunId};
 
-use crate::UseCases;
+use crate::{UseCases, draw::takes};
 
 const LEAST_PACE: u32 = 10;
 const MOST_PACE: u32 = 500;
@@ -224,6 +224,10 @@ impl PlanBook for UseCases {
         matched.session.check(&story)?;
         for scene in &matched.session.scenes {
             domain::fits(&story, scene)?;
+            // Now, and not only when drawing: by then the sheets are paid for.
+            if let Some(painter) = &self.painter {
+                takes(painter.as_ref(), scene, scene.subjects.len())?;
+            }
         }
         self.library
             .save_session(&text.story, &matched.session, &matched.renamed)?;

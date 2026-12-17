@@ -57,6 +57,15 @@ pub enum AppError {
          what is left out stays", fixed(*.style, .subjects)
     )]
     LookApproved { style: bool, subjects: Vec<Slug> },
+    #[error(
+        "scene {scene} needs {count} reference sheets, and this painter takes at most {most} for \
+         one picture. Take someone or something out of the scene, or choose another painter"
+    )]
+    TooManySheets {
+        scene: u32,
+        count: usize,
+        most: usize,
+    },
     #[error("no language model was chosen")]
     NoThinker,
     #[error("{0}. Nothing was sent")]

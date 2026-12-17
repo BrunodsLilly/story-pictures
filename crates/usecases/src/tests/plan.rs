@@ -155,6 +155,27 @@ fn a_new_plan_must_say_which_pictured_scene_is_which() {
 }
 
 #[test]
+fn a_plan_with_too_many_sheets_for_this_painter_is_refused_before_they_are_drawn() {
+    let (app, _) = app(PretendPainter::default().taking(1));
+    let mut look = look();
+    let hat = subject("hat", SubjectKind::Thing, "a tall hat");
+    look.subjects.push(hat);
+    app.set_look(&run(), &text(), look).unwrap();
+    let mut scenes = vec![scene(1, 2, "and ran"), scene(3, 5, "good night")];
+    scenes[1].subjects.push(slug("hat"));
+    let error = app.set_scenes(&text(), scenes.clone()).unwrap_err();
+    let expected = AppError::TooManySheets {
+        scene: 2,
+        count: 2,
+        most: 1,
+    };
+    assert_eq!(error, expected);
+    assert!(app.book(&text()).unwrap().scenes.is_empty());
+    scenes[1].subjects.pop();
+    app.set_scenes(&text(), scenes).unwrap();
+}
+
+#[test]
 fn scenes_far_from_the_pace_are_pointed_out() {
     let (app, _) = planned();
     let far = |pace, scenes| {

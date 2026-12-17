@@ -38,6 +38,9 @@ const MODEL: &str = "gemini-nano-banana-3";
 /// The most one request may hold, prompt and sheets together:
 /// <https://ai.google.dev/gemini-api/docs/image-understanding>
 const LARGEST_REQUEST: usize = 20_000_000;
+/// 4 characters and 10 things and places, checked 2026-12-15:
+/// <https://ai.google.dev/gemini-api/docs/image-generation>
+const MOST_SHEETS: usize = 14;
 /// Our own choice, because Google names no size. Every sheet is read as 1,120
 /// tokens however large it is (`prices::SHEET_TOKENS`), so more pixels than this
 /// would add nothing. Fourteen sheets of this weight, the most a scene may have,
@@ -80,6 +83,10 @@ impl Painter for GeminiPainter {
 
     fn sheet_limit(&self) -> SizeLimit {
         LARGEST_SHEET
+    }
+
+    fn most_sheets(&self) -> usize {
+        MOST_SHEETS
     }
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {

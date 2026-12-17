@@ -16,6 +16,19 @@ impl AcceptCost for UseCases {
     }
 }
 
+/// Not every painter takes as many sheets as a scene may have.
+pub fn takes(painter: &dyn Painter, scene: &Scene, sheets: usize) -> AppResult<()> {
+    let most = painter.most_sheets();
+    if sheets > most {
+        return Err(AppError::TooManySheets {
+            scene: scene.number,
+            count: sheets,
+            most,
+        });
+    }
+    Ok(())
+}
+
 /// What drawing the scene would send now, and its price.
 fn job(loaded: &Loaded, scene: &Scene, painter: &dyn Painter) -> AppResult<Job> {
     let (cast, prompt) = loaded.ready(scene)?;
@@ -24,6 +37,7 @@ fn job(loaded: &Loaded, scene: &Scene, painter: &dyn Painter) -> AppResult<Job> 
         .filter_map(|m| m.sheet)
         .map(|s| (s.subject.clone(), s.file.clone()))
         .collect();
+    takes(painter, scene, sheets.len())?;
     Ok(Job {
         story: loaded.story.slug.clone(),
         work: Work::Scene {
