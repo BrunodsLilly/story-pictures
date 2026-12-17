@@ -1,6 +1,6 @@
 use domain::{
-    Attempt, Cost, DomainError, Image, PictureName, PlannedScene, RemovedScene, Scene, SceneId,
-    SceneName, SceneRef, Sheet, Slug, Span, Story, Subject, WrittenScene,
+    Attempt, Audience, Cost, DomainError, Image, Page, PictureName, PlannedScene, RemovedScene,
+    Scene, SceneId, SceneName, SceneRef, Sheet, Slug, Span, Story, Subject, WrittenScene,
 };
 
 use crate::{
@@ -51,6 +51,17 @@ pub enum AppError {
          Give this text another session or another story name"
     )]
     OtherWords { story: Slug, session: u32 },
+    #[error(
+        "session {session} of {story} is planned for a {}, and stays as it is, with its sheets and \
+         pictures. Nothing was changed. For a {} too, give this text another story name",
+        .saved.name(), .wanted.name()
+    )]
+    OtherAudience {
+        story: Slug,
+        session: u32,
+        saved: Audience,
+        wanted: Audience,
+    },
     #[error(
         "these must stay as they are, because the person approved sheets that were drawn from \
          them and has asked for nothing in this run: {}. Nothing was changed. Leave them out: \
@@ -117,12 +128,23 @@ pub trait ImportStory: Send + Sync {
     fn import(&self, draft: Draft) -> AppResult<Imported>;
 }
 
+/// What a person asks for when they bring a text. They can leave out the last two.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookOrder {
+    pub story: Slug,
+    pub session: u32,
+    pub text: String,
+    pub audience: Option<Audience>,
+    pub pace: Option<u32>,
+}
+
 /// A text that is read aloud, and the session it becomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BookText {
     pub story: Slug,
     pub session: u32,
     pub text: String,
+    pub audience: Audience,
     /// How many words should go with each picture.
     pub pace: u32,
 }
@@ -132,6 +154,8 @@ pub struct BookText {
 pub struct Book {
     /// The text, cut up as [`domain::Manuscript`] does. The first is number 1.
     pub pieces: Vec<String>,
+    /// For an audience whose short pages stay whole. Otherwise there are none.
+    pub pages: Vec<Page>,
     pub words: usize,
     /// With everyone that earlier sessions mention.
     pub story: Option<Story>,
@@ -144,8 +168,8 @@ pub struct PlacedScene {
     pub scene: Scene,
     pub span: Span,
     pub words: usize,
-    /// It has far more or far fewer words than the pace asks for, and could have
-    /// another number of them.
+    /// It has far more or far fewer words than the pace asks for, could have another
+    /// number of them, and is not one of the author's short pages.
     pub far_off: bool,
 }
 
@@ -163,7 +187,13 @@ pub struct Look {
 /// Turns a text into scenes. Whoever plans them names the words by number and
 /// never writes them, so they stay the author's.
 pub trait PlanBook: Send + Sync {
-    /// Fails if the session holds other words than these.
+    /// Fills in what the person left out. A session that is saved knows whom it is
+    /// for, a new one is for the same as the session before it, and each audience
+    /// has its usual pace. Saves nothing: the session keeps its audience from the
+    /// moment it is planned.
+    fn text(&self, order: BookOrder) -> AppResult<BookText>;
+    /// Fails if the session holds other words than these, or is planned for another
+    /// audience. Then its scenes stay as they are, and so do approved looks.
     fn book(&self, text: &BookText) -> AppResult<Book>;
     /// Returns whose sheet does not fit the new look. Those sheets are not
     /// approved any more. What differs from the saved words only in its spaces

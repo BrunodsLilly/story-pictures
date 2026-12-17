@@ -99,6 +99,7 @@ pub fn match_scenes(
     Ok(Matched {
         session: Session {
             number: saved.number,
+            audience: saved.audience,
             scenes,
             removed: gone
                 .into_iter()

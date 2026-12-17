@@ -1,12 +1,13 @@
 use domain::{
-    DomainError, Manuscript, PlannedScene, Scene, Sheet, Slug, Span, Story, WrittenScene,
+    DomainError, Manuscript, Page, PlannedScene, Scene, Sheet, Slug, Span, Story, WrittenScene,
     count_words, far_off, one_line,
 };
-use ports::driving::{AppError, AppResult, Book, BookText, Look, PlacedScene, PlanBook, RunId};
+use ports::driving::{
+    AppError, AppResult, Book, BookOrder, BookText, Look, PlacedScene, PlanBook, RunId,
+};
 
 use crate::{UseCases, draw::takes};
 
-const LEAST_PACE: u32 = 10;
 const MOST_PACE: u32 = 500;
 /// More would not fit in one answer of a language model.
 const MOST_PICTURES: u32 = 200;
@@ -19,15 +20,19 @@ const DESCRIPTION: usize = 800;
 const MOMENT: usize = 600;
 
 fn manuscript(text: &BookText) -> AppResult<Manuscript> {
-    let pace = text.pace;
-    if !(LEAST_PACE..=MOST_PACE).contains(&pace) {
+    let (pace, usual) = (text.pace, text.audience.pace());
+    if !(usual.least..=MOST_PACE).contains(&pace) {
         return Err(AppError::Rule(DomainError::BadPace {
             pace,
-            least: LEAST_PACE,
+            least: usual.least,
             most: MOST_PACE,
         }));
     }
-    let manuscript = Manuscript::new(&text.text)?;
+    let manuscript = if usual.by_line {
+        Manuscript::by_line(&text.text)?
+    } else {
+        Manuscript::new(&text.text)?
+    };
     let words = count_words(&text.text);
     if words > (pace * MOST_PICTURES) as usize {
         return Err(AppError::Rule(DomainError::TooManyPictures {
@@ -43,6 +48,7 @@ fn manuscript(text: &BookText) -> AppResult<Manuscript> {
 fn placed(manuscript: &Manuscript, scenes: &[Scene], pace: u32) -> Option<Vec<PlacedScene>> {
     let spans = manuscript.spans(scenes)?;
     let last = manuscript.last();
+    let pages = manuscript.pages(pace);
     let placed = scenes.iter().zip(spans).map(|(scene, span)| {
         let words = count_words(scene.text.as_deref().unwrap_or_default());
         // A long sentence cannot be cut, and what is left at the end can be short.
@@ -55,10 +61,15 @@ fn placed(manuscript: &Manuscript, scenes: &[Scene], pace: u32) -> Option<Vec<Pl
             scene: scene.clone(),
             span,
             words,
-            far_off: far_off(words, pace) && !no_choice,
+            far_off: far_off(words, pace) && !no_choice && !is_page(&pages, span),
         }
     });
     Some(placed.collect())
+}
+
+/// Whether these words are just what the author put on one short page.
+fn is_page(pages: &[Page], span: Span) -> bool {
+    pages.iter().any(|page| page.whole && page.span == span)
 }
 
 impl UseCases {
@@ -68,6 +79,15 @@ impl UseCases {
         };
         if session.scenes.is_empty() {
             return Ok(Vec::new());
+        }
+        // First, because the pieces of another audience may end elsewhere.
+        if session.audience != text.audience {
+            return Err(AppError::OtherAudience {
+                story: text.story.clone(),
+                session: text.session,
+                saved: session.audience,
+                wanted: text.audience,
+            });
         }
         placed(manuscript, &session.scenes, text.pace).ok_or_else(|| AppError::OtherWords {
             story: text.story.clone(),
@@ -126,9 +146,20 @@ fn story_with(look: Look, slug: &Slug, saved: Option<&Story>) -> AppResult<Story
 /// Puts the new scenes among the saved ones, whose own words stay as they are.
 fn join(
     manuscript: &Manuscript,
+    pages: &[Page],
     saved: Vec<PlacedScene>,
-    new: Vec<PlannedScene>,
+    mut new: Vec<PlannedScene>,
 ) -> AppResult<Vec<WrittenScene>> {
+    // Many pages of a very short text end with the same words, so a cue does not
+    // tell which scene this is. The page it stands on does.
+    for old in saved.iter().filter(|s| is_page(pages, s.span)) {
+        let id = Some(old.scene.id.clone());
+        if new.iter().all(|s| s.id != id)
+            && let Some(scene) = new.iter_mut().find(|s| s.span == old.span)
+        {
+            scene.id = scene.id.take().or(id);
+        }
+    }
     let first = new.iter().map(|s| s.span.first).min();
     let last = new.iter().map(|s| s.span.last).max();
     let (Some(first), Some(last)) = (first, last) else {
@@ -161,10 +192,31 @@ fn join(
 }
 
 impl PlanBook for UseCases {
+    fn text(&self, order: BookOrder) -> AppResult<BookText> {
+        let saved = |session| self.library.session(&order.story, session);
+        let audience = match order.audience {
+            Some(named) => named,
+            None => match saved(order.session)? {
+                Some(session) => session.audience,
+                None => saved(order.session.saturating_sub(1))?
+                    .map(|before| before.audience)
+                    .unwrap_or_default(),
+            },
+        };
+        Ok(BookText {
+            story: order.story,
+            session: order.session,
+            text: order.text,
+            audience,
+            pace: order.pace.unwrap_or(audience.pace().usual),
+        })
+    }
+
     fn book(&self, text: &BookText) -> AppResult<Book> {
         let manuscript = manuscript(text)?;
         Ok(Book {
             pieces: manuscript.pieces().map(str::to_owned).collect(),
+            pages: manuscript.pages(text.pace),
             words: count_words(&text.text),
             story: self.library.story(&text.story)?,
             scenes: self.placed(text, &manuscript)?,
@@ -218,9 +270,11 @@ impl PlanBook for UseCases {
         for scene in &mut scenes {
             scene.moment = one_line(&scene.moment, "the moment of a scene", MOMENT)?;
         }
-        let scenes = join(&manuscript, saved, scenes)?;
+        let pages = manuscript.pages(text.pace);
+        let scenes = join(&manuscript, &pages, saved, scenes)?;
         let story = self.story(&text.story)?;
-        let matched = self.matched(&text.story, text.session, scenes)?;
+        let mut matched = self.matched(&text.story, text.session, scenes)?;
+        matched.session.audience = text.audience;
         matched.session.check(&story)?;
         for scene in &matched.session.scenes {
             domain::fits(&story, scene)?;

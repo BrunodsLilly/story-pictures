@@ -9,7 +9,7 @@ mod whole_run;
 
 use std::sync::Arc;
 
-use domain::{Cost, Image, Slug};
+use domain::{Audience, Cost, Image, Slug};
 use fakes::{
     CuttingShrinker, Line, MemoryKeys, MemoryLibrary, MemoryPictures, PlainRenderer,
     PretendPainter, ScriptedThinker,
@@ -42,6 +42,7 @@ fn text() -> BookText {
         story: slug("fen"),
         session: 1,
         text: TEXT.into(),
+        audience: Audience::Child,
         pace: 13,
     }
 }

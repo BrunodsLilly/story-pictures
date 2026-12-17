@@ -3,8 +3,8 @@
 mod thinker;
 
 use domain::{
-    ApiKey, Cost, Image, ImageFormat, NewAttempt, PictureName, Provider, RemovedScene, Scene,
-    SceneId, Session, Sheet, Slug, Story, Subject, SubjectKind,
+    ApiKey, Audience, Cost, Image, ImageFormat, NewAttempt, PictureName, Provider, RemovedScene,
+    Scene, SceneId, Session, Sheet, Slug, Story, Subject, SubjectKind,
 };
 
 use crate::driven::{ChoiceStore, KeyStore, Library, PictureStore, SavedChoices};
@@ -94,6 +94,7 @@ pub fn library(library: &dyn Library) {
 
     let mut session = Session {
         number: 1,
+        audience: Audience::Toddler,
         scenes: vec![
             scene("wake", 1, &["owl", "fox"]),
             scene("run", 2, &["fox"]),
@@ -104,6 +105,9 @@ pub fn library(library: &dyn Library) {
     library.save_session(&fox, &session, &[]).unwrap();
     assert_eq!(library.session(&fox, 1).unwrap().as_ref(), Some(&session));
     assert_eq!(library.session(&fox, 2).unwrap(), None);
+    session.audience = Audience::Child;
+    library.save_session(&fox, &session, &[]).unwrap();
+    assert_eq!(library.session(&fox, 1).unwrap().as_ref(), Some(&session));
 
     let mut sheet = Sheet {
         subject: slug("fox"),

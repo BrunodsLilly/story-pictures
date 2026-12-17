@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use domain::{Cost, DomainError, PlannedScene, SceneId, Span, Subject, SubjectKind};
+use domain::{Audience, Cost, DomainError, PlannedScene, SceneId, Span, Subject, SubjectKind};
 use fakes::{PretendPainter, ScriptedThinker};
 use person::AllowChanges;
 use ports::driving::{
-    AppError, AppResult, Book, BookText, DrawPlan, DrawScenes, ImportStory, Look, PlanBook, RunId,
-    Selection, ShowSheets, Think,
+    AppError, AppResult, Book, BookOrder, BookText, DrawPlan, DrawScenes, ImportStory, Look,
+    PlanBook, RunId, Selection, ShowSheets, Think,
 };
 
 use super::{app, approve, draft, id, image, numbers, slug};
@@ -21,6 +21,7 @@ fn text() -> BookText {
         story: slug("tale"),
         session: 1,
         text: TEXT.into(),
+        audience: Audience::Child,
         pace: 10,
     }
 }
@@ -428,4 +429,188 @@ fn the_number_of_pictures_has_a_limit() {
     assert!(app.book(&calm).is_ok());
     let error = rule(app.book(&BookText { pace: 0, ..text() }));
     assert!(matches!(error, DomainError::BadPace { .. }));
+}
+
+/// Pages of 4, 4, 4, 13 and 4 words. Three of them end with the same ones, and two are
+/// the same.
+const PAGES: &str = "Up, Tom!\nHop, hop.\n\nBath, Tom!\nHop, hop.\n\nUp, Tom!\nHop, hop.\n\n\
+    Big duck. Red duck.\nWet duck. Shy duck.\nQuack, quack, quack, quack, quack!\n\n\
+    Night, night, Tom. Night.\n";
+
+fn toddlers() -> BookText {
+    BookText {
+        text: PAGES.into(),
+        audience: Audience::Toddler,
+        pace: 8,
+        ..text()
+    }
+}
+
+fn order(session: u32, audience: Option<Audience>) -> BookOrder {
+    BookOrder {
+        story: slug("tale"),
+        session,
+        text: PAGES.into(),
+        audience,
+        pace: None,
+    }
+}
+
+/// One scene for each of these pages, as first piece, last piece and cue.
+fn by_page(app: &UseCases) -> Vec<PlannedScene> {
+    let unplanned = BookText {
+        session: 99,
+        ..toddlers()
+    };
+    let pages = app.book(&unplanned).unwrap().pages;
+    let cues = ["Hop, hop", "Hop, hop", "Hop, hop", "quack", "Night"];
+    let scenes = pages.iter().zip(cues);
+    scenes
+        .map(|(page, cue)| scene(page.span.first, page.span.last, cue))
+        .collect()
+}
+
+#[test]
+fn a_toddlers_book_keeps_its_audience_without_hearing_it_again() {
+    let (app, _) = app(PretendPainter::default());
+    let filled = |session, named| {
+        let text = app.text(order(session, named)).unwrap();
+        (text.audience, text.pace)
+    };
+    let (child, toddler) = ((Audience::Child, 40), (Audience::Toddler, 8));
+    assert_eq!(filled(1, None), child);
+    assert_eq!(filled(1, Some(Audience::Toddler)), toddler);
+    let named = BookOrder {
+        pace: Some(5),
+        ..order(1, Some(Audience::Toddler))
+    };
+    assert_eq!(app.text(named).unwrap().pace, 5);
+    // Asking saves nothing.
+    assert_eq!(filled(1, None), child);
+
+    app.set_look(&run(), &toddlers(), look()).unwrap();
+    app.set_scenes(&toddlers(), by_page(&app)).unwrap();
+    assert_eq!(filled(1, None), toddler);
+    assert_eq!(app.text(order(1, None)).unwrap(), toddlers());
+    // The next session is for the same, unless the person says otherwise.
+    assert_eq!(filled(2, None), toddler);
+    assert_eq!(filled(2, Some(Audience::Child)), child);
+    assert_eq!(filled(3, None), child);
+
+    // A story file has no word for it, so it changes nothing.
+    app.import(draft()).unwrap();
+    assert_eq!(filled(1, None), toddler);
+}
+
+#[test]
+fn a_planned_book_is_never_turned_into_one_for_somebody_else() {
+    let (app, run, _) = approved();
+    let mut by_hand = draft();
+    by_hand.session = 7;
+    app.import(by_hand).unwrap();
+    app.set_scenes(&toddlers_next(), by_page(&app)).unwrap();
+    // Also when the person has said something, and whichever came first.
+    app.allow_changes(&run).unwrap();
+    for (session, saved, wanted) in [
+        (2, Audience::Toddler, Audience::Child),
+        (7, Audience::Child, Audience::Toddler),
+    ] {
+        let text = app.text(order(session, Some(wanted))).unwrap();
+        let before = app.library.session(&slug("tale"), session).unwrap();
+        let refused = AppError::OtherAudience {
+            story: slug("tale"),
+            session,
+            saved,
+            wanted,
+        };
+        let mut other = look();
+        other.style = Some("bold shapes".into());
+        assert_eq!(app.book(&text).unwrap_err(), refused);
+        assert_eq!(app.set_look(&run, &text, other).unwrap_err(), refused);
+        let all = app.set_scenes(&text, by_page(&app));
+        assert_eq!(all.unwrap_err(), refused);
+        assert_eq!(app.library.session(&slug("tale"), session).unwrap(), before);
+    }
+    assert!(fox_is_approved(&app));
+    assert_eq!(app.story(&slug("tale")).unwrap().style, "ink");
+}
+
+fn toddlers_next() -> BookText {
+    BookText {
+        session: 2,
+        ..toddlers()
+    }
+}
+
+#[test]
+fn only_a_toddlers_book_can_have_fewer_than_ten_words_for_each_picture() {
+    let (app, _) = app(PretendPainter::default());
+    let book = |audience, pace| {
+        app.book(&BookText {
+            audience,
+            pace,
+            ..text()
+        })
+    };
+    assert!(book(Audience::Child, 10).is_ok());
+    assert!(book(Audience::Toddler, 3).is_ok());
+    for (audience, pace, fewest) in [(Audience::Child, 9, 10), (Audience::Toddler, 2, 3)] {
+        let error = rule(book(audience, pace));
+        assert!(
+            matches!(error, DomainError::BadPace { least, .. } if least == fewest),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_short_page_is_never_too_short_or_too_long_but_a_torn_or_joined_one_is() {
+    let (app, _) = app(PretendPainter::default());
+    app.set_look(&run(), &toddlers(), look()).unwrap();
+    let far = |scenes| {
+        let book = app.set_scenes(&toddlers(), scenes).unwrap();
+        assert_eq!(words(&book), PAGES);
+        let far = book.scenes.iter().map(|s| (s.words, s.far_off));
+        far.collect::<Vec<_>>()
+    };
+    let whole = [(4, false), (4, false), (4, false), (13, false), (4, false)];
+    assert_eq!(far(by_page(&app)), whole);
+
+    // The ducks and the good night in one, and the first page in two.
+    let mut torn = by_page(&app);
+    let last = torn.pop().unwrap();
+    torn[3].span.last = last.span.last;
+    torn.splice(..1, [scene(1, 1, "Tom"), scene(2, 2, "hop")]);
+    assert_eq!(
+        far(torn),
+        [(2, true), (2, true), (4, false), (4, false), (17, true)]
+    );
+}
+
+#[test]
+fn a_page_keeps_its_picture_although_others_end_with_the_same_words() {
+    let (app, run, _) = approved();
+    let text = toddlers_next();
+    let mut first = by_page(&app);
+    let before = ids(&app.set_scenes(&text, first.clone()).unwrap());
+    assert_eq!(
+        before[..3],
+        [id("hop-hop"), id("hop-hop-2"), id("hop-hop-3")]
+    );
+    // Only the bath has a picture.
+    let bath = Selection::These(vec![before[1].clone()]);
+    let plan = DrawScenes::plan(&app, &slug("tale"), 2, bath).unwrap();
+    person::AcceptCost::accept_cost(&app, &plan.quote, plan.cost).unwrap();
+    DrawScenes::draw(&app, &plan.quote, &before[1]).unwrap();
+
+    // All of it planned anew, by a model that forgets the ids. Now another page has the
+    // cue that only the bath had, and the bath has one of its own.
+    app.allow_changes(&run).unwrap();
+    for scene in &mut first {
+        scene.moment.push_str(", closer by");
+    }
+    first[0].cue = "Up, Tom".into();
+    first[1].cue = "Bath, Tom".into();
+    let after = app.set_scenes(&text, first).unwrap();
+    assert_eq!(ids(&after), before);
 }

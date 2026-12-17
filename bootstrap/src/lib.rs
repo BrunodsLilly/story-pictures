@@ -15,8 +15,8 @@ use person::{AcceptCost, AllowChanges, AllowThinking, ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult, Thinker},
     driving::{
-        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBook, MakeBooklet, ShowScenes,
-        ShowSheets,
+        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBook, MakeBooklet, PlanBook,
+        ShowScenes, ShowSheets,
     },
 };
 use shrink::JpegShrinker;
@@ -46,6 +46,8 @@ pub struct App {
     pub draw_sheets: Arc<dyn DrawSheets>,
     pub by_hand: Arc<dyn DrawByHand>,
     pub booklet: Arc<dyn MakeBooklet>,
+    /// Says whom a text is for and how it is cut.
+    pub plan: Arc<dyn PlanBook>,
     /// Makes a whole book from a text, with the person's yes at each stop.
     pub agent: Arc<dyn MakeBook>,
     pub person: Person,
@@ -124,6 +126,7 @@ pub fn start(config: Config) -> PortResult<App> {
     };
     Ok(App {
         agent: Arc::new(agent),
+        plan: app.clone(),
         import: app.clone(),
         scenes: app.clone(),
         sheets: app.clone(),

@@ -4,10 +4,14 @@
 use std::{error::Error, fs, io, path::PathBuf};
 
 use bootstrap::{App, Choice, ThinkerChoice};
-use clap::Args;
-use domain::{Cost, Slug, SubjectKind};
+use clap::{
+    Args,
+    builder::{PossibleValuesParser, TypedValueParser},
+};
+use domain::{Audience, Cost, Slug, SubjectKind};
 use ports::driving::{
-    AppError, BookPlan, BookText, Drawings, Price, RunId, Step, ThinkingAsk, ThinkingLimit,
+    AppError, BookOrder, BookPlan, BookText, Drawings, Price, RunId, Step, ThinkingAsk,
+    ThinkingLimit,
 };
 
 use crate::{
@@ -22,9 +26,14 @@ pub struct Make {
     /// Who reads the text and plans the pictures
     #[arg(long, value_parser = who::choice::<ThinkerChoice>())]
     pub thinker: Option<Typed<ThinkerChoice>>,
-    /// About how many words go with each picture
-    #[arg(long, default_value_t = 40)]
-    words: u32,
+    /// Whom the book is for. A toddler, about one and a half, gets a few words and one big,
+    /// simple picture on each page. A book that is planned keeps this, and so does its next
+    /// session [default: child]
+    #[arg(long = "for", value_name = "WHO", value_parser = audience())]
+    audience: Option<Audience>,
+    /// About how many words go with each picture [default: 40, or 8 for a toddler]
+    #[arg(long)]
+    words: Option<u32>,
     /// The story's short name (default: from the file's name)
     #[arg(long)]
     story: Option<String>,
@@ -37,8 +46,13 @@ pub struct Make {
     out: Option<PathBuf>,
 }
 
+fn audience() -> impl TypedValueParser<Value = Audience> {
+    PossibleValuesParser::new(Audience::ALL.iter().map(|a| a.name()))
+        .try_map(|name| Audience::parse(&name))
+}
+
 impl Make {
-    fn text(&self) -> Result<BookText, Box<dyn Error>> {
+    fn text(&self) -> Result<BookOrder, Box<dyn Error>> {
         let named = |why: &str| format!("{}: {why}", self.file.display());
         let bytes = fs::read(&self.file).map_err(|e| named(&e.to_string()))?;
         let text = String::from_utf8(bytes)
@@ -49,14 +63,28 @@ impl Make {
         };
         let story = Slug::parse(&name)
             .map_err(|e| format!("{e}. Give the story a short name with --story"))?;
-        Ok(BookText {
+        Ok(BookOrder {
             story,
             session: self.session,
             // A mark that some programs put in front. It is not a word.
             text: text.trim_start_matches('\u{feff}').to_owned(),
+            audience: self.audience,
             pace: self.words,
         })
     }
+}
+
+/// Whom the book is for, unless it is the usual one. It may have been said long ago.
+fn whom(app: &App, text: &BookText) -> Result<Option<String>, AppError> {
+    if text.audience == Audience::default() {
+        return Ok(None);
+    }
+    let (who, pace) = (text.audience.name(), text.pace);
+    let mut line = format!("For a {who}: one picture for each short page, or about {pace} words.");
+    if app.plan.book(text)?.story.is_some() {
+        line.push_str(" The look that is saved stays until you ask for another.");
+    }
+    Ok(Some(line))
 }
 
 /// `The Fox, part 2` becomes `the-fox-part-2`.
@@ -113,8 +141,9 @@ pub fn make(
     let (Some(thinker), Some(painter)) = (thinker, draws.painter) else {
         return Err(who::painters_and_thinkers().into());
     };
-    let text = order.text()?;
+    let text = app.plan.text(order.text()?)?;
     let (story, session) = (text.story.clone(), text.session);
+    let whom = whom(app, &text)?;
     let run = app.agent.start(text)?;
     let (print, screen) = booklet_paths(order.out, &story, session);
     let mut talk = Talk {
@@ -128,6 +157,9 @@ pub fn make(
         thinker.called(),
         painter.called()
     ))?;
+    if let Some(whom) = whom {
+        talk.line(&whom)?;
+    }
     loop {
         let go_on = match app.agent.next(&talk.run)? {
             Step::Thinking => talk.line("Thinking. This can take a minute or two.")?,

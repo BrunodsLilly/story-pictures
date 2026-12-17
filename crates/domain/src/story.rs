@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
-use crate::{Cost, DomainError, PictureName, RemovedScene, Scene, SceneId, SceneRef, Slug};
+use crate::{
+    Audience, Cost, DomainError, PictureName, RemovedScene, Scene, SceneId, SceneRef, Slug,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SubjectKind {
@@ -69,6 +71,8 @@ impl Story {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
     pub number: u32,
+    /// Fixed once the session has scenes, because they were cut for it.
+    pub audience: Audience,
     pub scenes: Vec<Scene>,
     pub removed: Vec<RemovedScene>,
 }
@@ -77,6 +81,7 @@ impl Session {
     pub fn empty(number: u32) -> Self {
         Self {
             number,
+            audience: Audience::default(),
             scenes: Vec::new(),
             removed: Vec::new(),
         }

@@ -7,14 +7,18 @@ use std::{
 };
 
 use domain::{
-    Attempt, Cost, NewAttempt, PictureName, RemovedScene, Scene, SceneId, Session, Sheet, Slug,
-    Story, Subject, SubjectKind,
+    Attempt, Audience, Cost, NewAttempt, PictureName, RemovedScene, Scene, SceneId, Session, Sheet,
+    Slug, Story, Subject, SubjectKind,
 };
 use ports::driven::{Library, PortError, PortResult};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 
 /// Applied in order. Never edit one that has shipped: add the next.
-const MIGRATIONS: &[&str] = &[include_str!("schema.sql"), include_str!("scene_ids.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("schema.sql"),
+    include_str!("scene_ids.sql"),
+    include_str!("audience.sql"),
+];
 
 pub struct SqliteLibrary(Mutex<Connection>);
 
@@ -177,8 +181,9 @@ impl Library for SqliteLibrary {
             let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let key = params![story.as_str(), session.number];
             tx.execute(
-                "INSERT INTO session (story, number) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
-                key,
+                "INSERT INTO session (story, number, audience) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (story, number) DO UPDATE SET audience = excluded.audience",
+                params![story.as_str(), session.number, session.audience.name()],
             )?;
             tx.execute("DELETE FROM scene WHERE story = ?1 AND session = ?2", key)?;
             tx.execute(
@@ -242,12 +247,16 @@ impl Library for SqliteLibrary {
     fn session(&self, story: &Slug, session: u32) -> PortResult<Option<Session>> {
         let load = |db: &Connection| {
             let key = params![story.as_str(), session];
-            let exists = db
-                .prepare("SELECT 1 FROM session WHERE story = ?1 AND number = ?2")?
-                .exists(key)?;
-            if !exists {
+            let audience = db
+                .query_row(
+                    "SELECT audience FROM session WHERE story = ?1 AND number = ?2",
+                    key,
+                    |r| Audience::parse(&r.get::<_, String>(0)?).map_err(invalid),
+                )
+                .optional()?;
+            let Some(audience) = audience else {
                 return Ok(None);
-            }
+            };
             let mut scenes = db
                 .prepare("SELECT * FROM scene WHERE story = ?1 AND session = ?2 ORDER BY number")?
                 .query_map(key, |r| {
@@ -287,6 +296,7 @@ impl Library for SqliteLibrary {
                 .collect::<rusqlite::Result<_>>()?;
             Ok(Some(Session {
                 number: session,
+                audience,
                 scenes,
                 removed,
             }))
@@ -482,6 +492,7 @@ mod tests {
             ]
         );
         assert!(session.scenes.iter().all(|s| s.text.is_none()));
+        assert_eq!(session.audience, Audience::Child);
         let with: Vec<_> = session.scenes[0]
             .subjects
             .iter()
@@ -531,6 +542,60 @@ mod tests {
         // Opening again changes nothing more.
         let library = SqliteLibrary::open(&path).unwrap();
         assert_eq!(library.session(&tale, 1).unwrap(), Some(session));
+    }
+
+    /// The second version, which is the last one without an audience.
+    #[test]
+    fn a_library_from_before_audiences_opens_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let tale = Slug::parse("tale").unwrap();
+        let everything = |db: &Connection| -> Vec<String> {
+            let rows = |table: &str, columns: &str| -> Vec<String> {
+                let sql = format!("SELECT json_array({columns}) FROM {table} ORDER BY 1");
+                let mut all = db.prepare(&sql).unwrap();
+                let rows = all.query_map([], |r| r.get(0)).unwrap();
+                rows.map(Result::unwrap).collect()
+            };
+            [
+                rows("story", "slug, title, style"),
+                rows("subject", "story, slug, position, name, kind, description"),
+                rows("sheet", "story, subject, file, approved"),
+                rows("session", "story, number"),
+                rows(
+                    "scene",
+                    "story, session, id, number, moment, cue, page, text",
+                ),
+                rows("scene_subject", "story, session, scene, position, subject"),
+                rows(
+                    "attempt",
+                    "story, session, scene, number, file, chosen, drawn_at",
+                ),
+            ]
+            .concat()
+        };
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(MIGRATIONS[0]).unwrap();
+        db.execute_batch(FIRST_VERSION).unwrap();
+        db.execute_batch("INSERT INTO sheet VALUES ('tale', 'fox', 'tale/fox.png', 1);")
+            .unwrap();
+        db.execute_batch(MIGRATIONS[1]).unwrap();
+        db.pragma_update(None, "user_version", 2).unwrap();
+        let before = everything(&db);
+        drop(db);
+
+        let library = SqliteLibrary::open(&path).unwrap();
+        assert_eq!(everything(&library.db()), before);
+        for number in [1, 2] {
+            let session = library.session(&tale, number).unwrap().unwrap();
+            assert_eq!(session.audience, Audience::Child);
+        }
+        // One that a later version may know is never taken for another.
+        library
+            .db()
+            .execute("UPDATE session SET audience = 'grandparent'", [])
+            .unwrap();
+        assert!(library.session(&tale, 1).is_err());
     }
 
     #[test]
