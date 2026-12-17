@@ -6,7 +6,7 @@ use fakes::PretendThinker;
 use super::*;
 
 /// Makes the whole book and then asks for one change.
-fn make(text: &str, pace: u32) -> (usize, String) {
+fn make(text: &str, audience: Audience, pace: u32) -> (usize, String) {
     let app = Arc::new(UseCases {
         library: Arc::new(MemoryLibrary::default()),
         pictures: Arc::new(MemoryPictures::default()),
@@ -21,6 +21,7 @@ fn make(text: &str, pace: u32) -> (usize, String) {
     let agent = agent(&app);
     let text = BookText {
         text: text.into(),
+        audience,
         pace,
         ..super::text()
     };
@@ -68,8 +69,26 @@ fn the_pretend_model_makes_a_book_of_any_text() {
             1,
         ),
     ] {
-        let (pages, looks) = make(text, pace);
+        let (pages, looks) = make(text, Audience::Child, pace);
         assert_eq!(pages, pictures, "{text}");
         assert!(looks.ends_with("; add a hat"), "{looks}");
+    }
+}
+
+#[test]
+fn the_pretend_model_keeps_a_toddlers_short_pages_whole() {
+    let refrain = "Up, Tom!\nHop, hop.\n\nUp, Tom!\nHop, hop.\n\n* * *\n\nDown, Tom.\n\n";
+    let lines = "red ball\nblue ball\n".repeat(6);
+    let long = "Tom sat in the tub and had a very good wash. ".repeat(3);
+    for (text, pace, pictures) in [
+        (refrain, 8, 3),
+        (refrain, 3, 3),
+        // With no blank line, each line is a page.
+        (&lines, 8, 12),
+        (&format!("{refrain}{long}"), 8, 3 + 3),
+        ("Hi.", 8, 1),
+    ] {
+        let (pages, _) = make(text, Audience::Toddler, pace);
+        assert_eq!(pages, pictures, "{text}");
     }
 }

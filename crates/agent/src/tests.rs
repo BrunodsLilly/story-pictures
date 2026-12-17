@@ -5,6 +5,7 @@
 mod bad_answers;
 mod locks;
 mod pretend;
+mod toddler;
 mod whole_run;
 
 use std::sync::Arc;

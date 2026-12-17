@@ -5,8 +5,9 @@ use ports::{
 };
 
 /// Plays the language model, so the whole agent can run for free. It understands
-/// nothing: it cuts any text to the wanted pace, puts one made-up character in
-/// every scene, and adds whatever the person says to that character's looks.
+/// nothing: it cuts any text to the wanted pace, keeps a page whole that is marked as
+/// one picture, puts one made-up character in every scene, and adds whatever the person
+/// says to that character's looks.
 ///
 /// It reads what the agent's tool `read_book` gives, so a change there may need
 /// one here. The agent's tests run it.
@@ -37,7 +38,10 @@ impl Thinker for PretendThinker {
                 });
                 (String::new(), plan(&results[0].text, wish.flatten()))
             }
-            Some(Turn::Results(results)) => (tell(results.iter().any(|r| r.failed)), vec![]),
+            Some(Turn::Results(results)) => {
+                let failed = results.iter().any(|r| r.failed);
+                (tell(failed, has_pages(request)), vec![])
+            }
             _ => (String::new(), vec![("read_book", Value::Fields(vec![]))]),
         };
         let stop = if calls.is_empty() {
@@ -67,9 +71,20 @@ fn wish(text: &str) -> Option<&str> {
     text.split_once(" says:\n").map(|(_, wish)| wish)
 }
 
-fn tell(failed: bool) -> String {
+/// Whether the app marked the author's pages.
+fn has_pages(request: &ThinkRequest) -> bool {
+    request.turns.iter().any(|turn| match turn {
+        Turn::Results(results) => results.iter().any(|r| r.text.contains("\nPage 1, ")),
+        _ => false,
+    })
+}
+
+fn tell(failed: bool, pages: bool) -> String {
     let text = if failed {
         "I only pretend to think, and the app did not take my plan."
+    } else if pages {
+        "I only pretend to think: I made one picture of each short page, cut long ones by \
+         counting words, and made up someone."
     } else {
         "I only pretend to think: I cut the text by counting words, and made up someone."
     };
@@ -110,11 +125,19 @@ fn plan(book: &str, wish: Option<&str>) -> Vec<(&'static str, Value)> {
     calls
 }
 
-/// The pieces in groups of about as many words as the book asks for.
+/// The pieces in groups of about as many words as the book asks for. A page starts a
+/// new group, and stays whole if it is one picture.
 fn scenes(book: &str) -> Value {
     let pace = number_after(book, "About ").unwrap_or(40);
     let mut groups: Vec<(Vec<(usize, &str)>, usize)> = Vec::new();
-    for line in book.lines().filter(|line| line.starts_with('[')) {
+    let (mut new_page, mut whole) = (false, false);
+    for line in book.lines() {
+        if line.starts_with("Page ") {
+            (new_page, whole) = (true, line.ends_with(", one picture:"));
+        }
+        if !line.starts_with('[') {
+            continue;
+        }
         let Some((head, words)) = line.split_once(") ") else {
             continue;
         };
@@ -123,12 +146,13 @@ fn scenes(book: &str) -> Value {
         };
         match groups.last_mut() {
             // Up to the nearest end to the pace.
-            Some((pieces, total)) if *total + count / 2 <= pace => {
+            Some((pieces, total)) if !new_page && (whole || *total + count / 2 <= pace) => {
                 pieces.push((piece, words));
                 *total += count;
             }
             _ => groups.push((vec![(piece, words)], count)),
         }
+        new_page = false;
     }
     let scenes = (1..).zip(&groups).filter_map(|(number, (pieces, _))| {
         let ((first, begins), (last, ends)) = (pieces.first()?, pieces.last()?);

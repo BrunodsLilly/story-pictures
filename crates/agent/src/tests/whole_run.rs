@@ -85,8 +85,10 @@ fn every_book_starts_from_the_usual_wishes_and_the_parents_own_come_first() {
     desk.stop();
     desk.say("in plain black and white");
     desk.stop();
+    let defaults = crate::words::defaults(Audience::Child);
     for request in desk.thinker.requests() {
-        assert!(request.instructions.contains(crate::words::DEFAULTS));
+        assert!(request.instructions.contains(&defaults));
+        assert!(!request.instructions.contains("toddler"));
     }
     // Whoever rewrites them must still say that they give way.
     for part in [
@@ -94,7 +96,7 @@ fn every_book_starts_from_the_usual_wishes_and_the_parents_own_come_first() {
         "so does a style that is saved already",
         "The style, if none is saved: playful, colorful watercolor",
     ] {
-        assert!(crate::words::DEFAULTS.contains(part), "{part}");
+        assert!(defaults.contains(part), "{part}");
     }
 }
 
