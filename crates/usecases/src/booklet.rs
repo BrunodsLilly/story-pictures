@@ -36,6 +36,12 @@ impl MakeBooklet for UseCases {
             Edition::Print => ON_PAPER,
             Edition::Screen => ON_SCREEN,
         };
+        let audience = loaded.session.audience;
+        let words = if audience.pace().by_line {
+            domain::words_by_line
+        } else {
+            domain::words
+        };
         let mut pages = Vec::new();
         for (scene, attempt) in chosen {
             let text = scene.text.as_deref().filter(|_| order.words);
@@ -43,7 +49,7 @@ impl MakeBooklet for UseCases {
                 number: scene.number,
                 cue: scene.cue.clone(),
                 page: scene.page,
-                words: text.map(domain::words).unwrap_or_default(),
+                words: text.map(words).unwrap_or_default(),
                 picture: self.for_booklet(self.pictures.load(&attempt.file)?, limit),
             });
         }
@@ -51,6 +57,7 @@ impl MakeBooklet for UseCases {
         let booklet = Booklet {
             title: loaded.story.title,
             session,
+            audience,
             pages,
         };
         let document = match order.edition {

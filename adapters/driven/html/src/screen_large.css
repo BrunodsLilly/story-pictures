@@ -1,0 +1,11 @@
+
+/* Large letters and a whole line for each of the author's, for a few words on each
+   page. */
+.words {
+  font-size: calc(clamp(1.6rem, 6vw, 3rem) * var(--text, 1));
+  line-height: 1.35; text-align: center;
+}
+.words blockquote { margin: 0 0 0.7em; }
+@media (orientation: landscape) {
+  .words { font-size: calc(clamp(1.5rem, 3.4vw, 3rem) * var(--text, 1)); }
+}

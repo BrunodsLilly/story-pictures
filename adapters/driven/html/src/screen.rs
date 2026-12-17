@@ -1,3 +1,4 @@
+use domain::Audience;
 use ports::driven::{Booklet, BookletPage};
 
 use crate::{cue, escape, picture, words};
@@ -9,12 +10,16 @@ const POLICY: &str =
 pub fn document(booklet: &Booklet) -> String {
     let title = escape(&booklet.title);
     let session = booklet.session;
+    let large = match booklet.audience {
+        Audience::Child => "",
+        Audience::Toddler => include_str!("screen_large.css"),
+    };
     let pages: String = booklet.pages.iter().map(section).collect();
     format!(
         "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta http-equiv=\"Content-Security-Policy\" content=\"{POLICY}\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\
-         <title>{title}, part {session}</title>\n<style>\n{}</style></head><body>\n\
+         <title>{title}, part {session}</title>\n<style>\n{}{large}</style></head><body>\n\
          <main tabindex=\"-1\">\n\
          <section class=\"title\"><h1>{title}</h1><p>Part {session}</p></section>\n\
          {pages}</main>\n\

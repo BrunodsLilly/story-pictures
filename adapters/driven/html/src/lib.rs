@@ -46,7 +46,8 @@ fn words(blocks: &[Block]) -> String {
 
 fn line(runs: &Line) -> String {
     let runs = runs.iter().map(|run| {
-        let text = escape(&run.text);
+        // Only a text whose line breaks are the author's has any here.
+        let text = escape(&run.text).replace('\n', "<br>");
         if run.emphasis {
             format!("<em>{text}</em>")
         } else {
@@ -71,7 +72,7 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::Image;
+    use domain::{Audience, Image};
 
     /// A picture alone, one with words, and one with very many.
     fn booklet() -> Booklet {
@@ -86,6 +87,7 @@ mod tests {
         Booklet {
             title: "Fox & <Owl>".into(),
             session: 2,
+            audience: Audience::Child,
             pages: vec![
                 page(1, "hello <there>", Some(12), ""),
                 page(2, "bye", Some(13), song),
@@ -127,5 +129,53 @@ mod tests {
             assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
         }
         assert!(!html.contains("http://") && !html.contains("https://"));
+    }
+
+    /// Four short lines, six long ones, and a great many words.
+    fn for_a_toddler(audience: Audience) -> Booklet {
+        let mut booklet = booklet();
+        booklet.audience = audience;
+        let texts = [
+            "Up, <Tom>!\nHop, *hop,\nhop*.\nUp!".to_owned(),
+            "Up the hill goes Tom.\n".repeat(6),
+            "many words ".repeat(300),
+        ];
+        booklet.pages.truncate(3);
+        for (page, text) in booklet.pages.iter_mut().zip(texts) {
+            page.words = domain::words_by_line(&text);
+        }
+        booklet
+    }
+
+    #[test]
+    fn a_toddlers_few_words_are_large_and_keep_their_lines() {
+        let lines = "<div class=\"words\"><p>Up, &lt;Tom&gt;!<br>Hop, <em>hop,<br>hop</em>.<br>\
+                     Up!</p></div>";
+        let large = for_a_toddler(Audience::Toddler);
+        let print = HtmlRenderer.print(&large).unwrap();
+        assert!(print.contains(lines), "{print}");
+        for layout in ["under", "beside", "long"] {
+            let section = format!("<section class=\"{layout}\">");
+            assert_eq!(print.matches(&section).count(), 1, "{layout}");
+        }
+        let screen = HtmlRenderer.screen(&large).unwrap();
+        assert!(screen.contains(lines), "{screen}");
+
+        // Nothing of it is in any other book.
+        let usual = for_a_toddler(Audience::Child);
+        for (css, large, usual) in [
+            (
+                include_str!("print_large.css"),
+                print,
+                HtmlRenderer.print(&usual).unwrap(),
+            ),
+            (
+                include_str!("screen_large.css"),
+                screen,
+                HtmlRenderer.screen(&usual).unwrap(),
+            ),
+        ] {
+            assert!(large.contains(css) && !usual.contains(css));
+        }
     }
 }

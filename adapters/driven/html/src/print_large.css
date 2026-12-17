@@ -1,0 +1,10 @@
+
+/* Large letters and a whole line for each of the author's, for a few words on each
+   page. The numbers in `print.rs` count on these sizes. */
+.words { line-height: 1.3; text-align: center; }
+.words p { margin: 0 0 0.4em; }
+.words blockquote { margin: 0 0 0.4em; }
+.under img { height: 4.9in; }
+.under .words { margin-top: 0.1in; font-size: 26pt; }
+.beside .words { font-size: 26pt; }
+.long .words { font-size: 18pt; text-align: left; }

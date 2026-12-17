@@ -461,3 +461,69 @@ fn a_saved_choice_works_without_flags_and_a_flag_still_wins() {
     assert_eq!(told.matches("nobody saved").count(), 2, "{told}");
     assert!(run.fails(&make).contains("say who thinks and who draws"));
 }
+
+/// Pages of 4, 4, 13 and 3 words, with a refrain.
+const PAGES: &str = "Up, Tom!\nHop, hop.\n\nBath, Tom!\nHop, hop.\n\nBig duck. Red duck.\n\
+    Wet duck. Shy duck.\nQuack, quack, quack, quack, quack!\n\nNight-night, Tom.\nHop.\n";
+
+#[test]
+fn a_toddlers_book_has_a_picture_for_each_page_and_stays_a_toddlers() {
+    let run = Run {
+        dir: tempfile::tempdir().unwrap(),
+    };
+    std::fs::write(run.dir.path().join("tom.txt"), PAGES).unwrap();
+    let make = |more: &str, typed: &str| {
+        let words = format!("make tom.txt --thinker pretend{more}");
+        run.typing(&words.split(' ').collect::<Vec<_>>(), typed)
+    };
+    let refused = |more: &str| {
+        let words = format!("--painter pretend make tom.txt --thinker pretend{more}");
+        run.fails(&words.split(' ').collect::<Vec<_>>())
+    };
+    assert!(refused(" --words 8").contains("10 to 500 words, not 8"));
+    assert!(refused(" --words 2 --for toddler").contains("3 to 500 words, not 2"));
+    assert!(refused(" --for baby").contains("child, toddler"));
+
+    let told = make(" --for toddler", "y\n\n");
+    assert!(told.contains("\nFor a toddler: "), "{told}");
+    assert!(told.contains("about 8 words.\n"), "{told}");
+    assert!(told.contains(": 4 pictures for 24 words"), "{told}");
+    for words in ["1    4", "2    4", "3   13", "4    3"] {
+        assert!(told.contains(&format!("\n  {words} words  ")), "{told}");
+    }
+    assert!(told.contains("[4/4] scene 4"), "{told}");
+    let read = |name: &str| std::fs::read_to_string(run.dir.path().join(name)).unwrap();
+    let large = "Large letters and a whole line for each of the author's";
+    for name in ["tom-1.html", "tom-1-screen.html"] {
+        let page = read(name);
+        assert!(page.contains("<p>Bath, Tom!<br>Hop, hop.</p>"), "{name}");
+        assert!(page.contains(large), "{name}");
+    }
+
+    // Later, without naming it: the same book, and nothing to draw.
+    let told = make("", "");
+    assert!(told.contains("\nFor a toddler: "), "{told}");
+    assert!(told.contains("The look that is saved stays"), "{told}");
+    assert!(told.contains(": 4 pictures for 24 words"), "{told}");
+    assert!(!told.contains("to draw"), "{told}");
+    let print = read("tom-1.html");
+    run.pretend(&["book", "tom", "1"]);
+    assert_eq!(read("tom-1.html"), print);
+
+    // A planned book stays what it is, either way.
+    let error = refused(" --for child");
+    assert!(
+        error.contains("is planned for a toddler, and stays"),
+        "{error}"
+    );
+    let told = make(" --story older", "y\n\n");
+    assert!(!told.contains("toddler"), "{told}");
+    assert!(told.contains(": 1 pictures for 24 words"), "{told}");
+    assert!(!read("older-1.html").contains(large));
+    let error = refused(" --story older --for toddler");
+    assert!(
+        error.contains("is planned for a child, and stays"),
+        "{error}"
+    );
+    assert_eq!(error.lines().count(), 1, "{error}");
+}

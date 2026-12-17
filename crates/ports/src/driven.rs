@@ -1,8 +1,8 @@
 use std::fmt::Display;
 
 use domain::{
-    ApiKey, Attempt, Block, Cost, Image, NewAttempt, PictureName, Provider, SceneId, Session,
-    Sheet, SizeLimit, Slug, Story,
+    ApiKey, Attempt, Audience, Block, Cost, Image, NewAttempt, PictureName, Provider, SceneId,
+    Session, Sheet, SizeLimit, Slug, Story,
 };
 
 use crate::thinking::{Charge, ThinkRequest, Thought};
@@ -158,6 +158,8 @@ pub struct BookletPage {
 pub struct Booklet {
     pub title: String,
     pub session: u32,
+    /// Very few words need large letters.
+    pub audience: Audience,
     pub pages: Vec<BookletPage>,
 }
 
