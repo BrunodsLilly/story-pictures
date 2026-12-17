@@ -2,25 +2,25 @@ use std::{sync::Arc, time::Duration};
 
 use domain::{ApiKey, Cost};
 use fakes::MemoryKeys;
+use https::stand_in::written;
 use ports::{
     contract::Reply,
     driven::{KeyStore, ThinkError, Thinker},
     thinking::{
         Charge, Field, ModelTurn, Shape, Stop, ThinkRequest, Tool, ToolCall, ToolResult, Turn,
-        Value,
     },
 };
 use serde_json::{Value as Json, json};
 
 use super::KEY;
 use crate::{
-    GeminiThinker, provider,
+    GOOGLE, GeminiThinker,
     stand_in::{Answer, StandIn, calls, says, thinking_reply},
 };
 
 fn thinker(url: &str) -> GeminiThinker {
     let keys = MemoryKeys::default();
-    keys.save(&provider(), &ApiKey::parse(KEY).unwrap())
+    keys.save(&GOOGLE.provider(), &ApiKey::parse(KEY).unwrap())
         .unwrap();
     GeminiThinker::new(Arc::new(keys)).at(url)
 }
@@ -55,17 +55,6 @@ fn question() -> ThinkRequest {
     request(vec![Turn::Person("How many?".into())])
 }
 
-fn json(value: &Value) -> Json {
-    match value {
-        Value::Nothing => Json::Null,
-        Value::Truth(truth) => json!(truth),
-        Value::Number(number) => json!(*number as i64),
-        Value::Text(text) => json!(text),
-        Value::List(items) => items.iter().map(json).collect(),
-        Value::Fields(fields) => fields.iter().map(|(n, v)| (n.clone(), json(v))).collect(),
-    }
-}
-
 /// In the shapes that Google documents.
 fn answer(reply: Reply) -> Answer {
     let failed = |code: &str| {
@@ -77,7 +66,7 @@ fn answer(reply: Reply) -> Answer {
         Reply::Calls(wanted) => {
             let wanted: Vec<_> = wanted
                 .iter()
-                .map(|c: &ToolCall| (c.id.as_str(), c.name.as_str(), json(&c.input)))
+                .map(|c: &ToolCall| (c.id.as_str(), c.name.as_str(), written(&c.input)))
                 .collect();
             Answer::Reply(200, calls(&wanted))
         }

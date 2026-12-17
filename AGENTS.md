@@ -5,9 +5,9 @@ Rust core with ports and adapters. Three apps will share it: command line (now),
 ## Layout
 - `crates/` is the inside: `domain` (types, rules, matching scenes, cutting a text into pieces, reading the marks in the words), `prompts`, `ports` (`driving` and `driven` traits, and `thinking`: what is said to a language model), `person` (the driving ports only a person may use), `usecases` (implements driving by calling driven), `agent` (runs the language model and its tools, through driving ports only). No disk, network, processes or environment, and no outside crates except `thiserror`.
 - `adapters/driving/` calls driving ports and holds no logic: `cli` (binary `story`).
-- `adapters/driven/` implements driven ports: `sqlite`, `files`, `html` (one page for paper, one for a screen), `shrink` (smaller copies of pictures), `gemini` (draws with Nano Banana 3 and thinks with Gemini 4 Hydrogen, over HTTPS), `keychain` (API keys on a Mac), `fakes` (also the free `pretend` painter and thinker). They never use each other.
+- `adapters/driven/` implements driven ports: `sqlite`, `files`, `html` (one page for paper, one for a screen), `shrink` (smaller copies of pictures), `gemini` (draws with Nano Banana 3 and thinks with Gemini 4 Hydrogen, over HTTPS), `keychain` (API keys on a Mac), `fakes` (also the free `pretend` painter and thinker). They never use each other. `https` beside them is no adapter: it is what the paid ones share, which is one request with the key, asked once, and JSON. It knows no provider.
 - `bootstrap` is the only crate that knows the driven adapters.
-- `xtask` enforces all this. A new crate needs a line in `allowed()` in `xtask/src/main.rs`. `RESERVED` there keeps `ureq` to `gemini`, `security-framework` to `keychain` and `image` to `shrink`.
+- `xtask` enforces all this. A new crate needs a line in `allowed()` in `xtask/src/main.rs`. `RESERVED` there keeps `ureq` to `https`, `security-framework` to `keychain` and `image` to `shrink`.
 
 Not built yet: checking pictures against their sheets, page photos, writing new stories; then `web`, `ffi` and `ios/`. Crate names have no `story-` prefix, and none may be called `core`.
 
@@ -42,7 +42,7 @@ The owner may ask you to run it for him, and every command but `make` is made to
 
 ## Adding a provider
 A painter implements `Painter`, a language model implements `Thinker`. Neither the core nor the agent changes.
-1. A crate in `adapters/driven/`, with a line in `allowed()` in `xtask`. If it talks HTTPS, let it use `ureq` in `RESERVED`.
+1. A crate in `adapters/driven/`, with a line in `allowed()` in `xtask`. If it talks HTTPS, let it use `https`, and describe the provider in a `https::Service`.
 2. For a `Thinker`, run `ports::contract::thinker` against a local stand-in. `most` must never be too low, because the limit rests on it. What the provider needs back unchanged, such as signed thoughts, goes in `ModelTurn::original`; `text` and `calls` are always complete, so a provider without memory or tools of its own can be sent the whole conversation as text.
 3. A choice in `PainterChoice` or `ThinkerChoice` in `bootstrap`, and its name in the `cli`. If it cannot work on this device, `bootstrap::start` or `ready` says so.
 4. If it has a key, a case in `bootstrap::Paid` and in `KeyName`. Not every provider has one: `ready` means that it can work, not that there is a key.

@@ -1,15 +1,16 @@
 mod thinking;
 
-use std::{net::TcpListener, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
 use domain::{ApiKey, Cost, Image, ImageFormat};
 use fakes::MemoryKeys;
+use https::stand_in::nobody;
 use ports::driven::{KeyStore, PaintRequest, Painter};
 use serde_json::json;
 
 use crate::{
-    GeminiPainter, provider,
-    stand_in::{Answer, StandIn},
+    GOOGLE, GeminiPainter,
+    stand_in::{Answer, StandIn, drawing},
 };
 
 const KEY: &str = "test-key-123";
@@ -18,7 +19,7 @@ const JPEG: &[u8] = b"\xff\xd8\xff\xe0 finished";
 
 fn painter(url: &str) -> GeminiPainter {
     let keys = MemoryKeys::default();
-    keys.save(&provider(), &ApiKey::parse(KEY).unwrap())
+    keys.save(&GOOGLE.provider(), &ApiKey::parse(KEY).unwrap())
         .unwrap();
     GeminiPainter::new(Arc::new(keys)).at(url)
 }
@@ -52,7 +53,7 @@ fn refusal(status: u16, code: &str, message: &str) -> String {
 #[test]
 fn sends_the_prompt_and_the_sheets_in_order() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let server = StandIn::drawing(JPEG);
+    let server = drawing(JPEG);
     let painting = painter(server.url()).paint(&request()).unwrap();
     assert_eq!(painting.image.format, ImageFormat::Jpeg);
     assert_eq!(painting.image.bytes, JPEG);
@@ -90,7 +91,7 @@ fn sends_the_prompt_and_the_sheets_in_order() {
 
 #[test]
 fn without_a_key_nothing_is_sent() {
-    let server = StandIn::drawing(JPEG);
+    let server = drawing(JPEG);
     let painter = GeminiPainter::new(Arc::new(MemoryKeys::default())).at(server.url());
     for error in [
         painter.ready().unwrap_err(),
@@ -191,10 +192,10 @@ fn a_reply_without_a_usable_picture_may_have_been_charged() {
 
 #[test]
 fn no_connection_costs_nothing_but_a_broken_one_might() {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", free.local_addr().unwrap());
-    drop(free);
-    let message = painter(&url).paint(&request()).unwrap_err().to_string();
+    let message = painter(&nobody())
+        .paint(&request())
+        .unwrap_err()
+        .to_string();
     assert!(message.contains("cannot reach Google"), "{message}");
     assert!(message.contains("Nothing was charged"), "{message}");
 
@@ -212,7 +213,7 @@ fn no_connection_costs_nothing_but_a_broken_one_might() {
 
 #[test]
 fn sheets_gemini_cannot_take_are_caught_before_sending() {
-    let server = StandIn::drawing(JPEG);
+    let server = drawing(JPEG);
     let painter = painter(server.url());
     let with = |sheet| PaintRequest {
         prompt: "a fox".into(),
@@ -229,7 +230,7 @@ fn sheets_gemini_cannot_take_are_caught_before_sending() {
 
 #[test]
 fn the_most_sheets_a_scene_may_have_fit_in_one_request() {
-    let server = StandIn::drawing(JPEG);
+    let server = drawing(JPEG);
     let painter = painter(server.url());
     let heaviest = "x".repeat(painter.sheet_limit().bytes - PNG.len());
     let most = domain::MAX_CHARACTERS + domain::MAX_OBJECT_SHEETS;

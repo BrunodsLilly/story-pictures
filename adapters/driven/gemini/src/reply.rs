@@ -5,6 +5,7 @@
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use domain::{ApiKey, Image};
+use https::{detail, json::items};
 use ports::driven::Painting;
 use serde::Deserialize;
 use serde_json::Value;
@@ -90,10 +91,6 @@ pub fn read(status: u16, body: &str, sheets: usize, key: &ApiKey) -> Result<Pain
     })
 }
 
-pub fn items(list: &Value) -> impl Iterator<Item = &Value> {
-    list.as_array().into_iter().flatten()
-}
-
 impl Fault {
     pub fn is_refusal(&self) -> bool {
         REFUSED.contains(&self.code.as_str())
@@ -127,21 +124,4 @@ pub fn explain(status: u16, fault: &Fault, key: &ApiKey, refused: &'static str) 
         code => format!(" [{code}]"),
     };
     format!("{what}{label}{}", detail(&fault.message, key))
-}
-
-/// The other side's own words: one short line, without the key if it was echoed.
-pub fn detail(message: &str, key: &ApiKey) -> String {
-    const LONGEST: usize = 200;
-    let hidden = message.replace(key.reveal(), "[key]");
-    let line = hidden.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut short: String = line.chars().take(LONGEST).collect();
-    if short.len() < line.len() {
-        short.push('…');
-    }
-    let short = short.trim_end_matches('.');
-    if short.is_empty() {
-        String::new()
-    } else {
-        format!(": {short}")
-    }
 }

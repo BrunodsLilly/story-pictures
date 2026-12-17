@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use fakes::MemoryKeys;
-use gemini::stand_in::{Answer, StandIn, calls, picture_reply, says};
+use gemini::stand_in::{Answer, StandIn, calls, drawing, picture_reply, says};
 
 use super::*;
 
@@ -38,7 +38,7 @@ impl Desk {
                 ask_secret: &|_| Ok(typed.to_owned()),
                 open: &|picture| fs::metadata(picture).map(|_| ()),
                 keys: self.keys.clone(),
-                gemini_url: Some(self.google.url().to_owned()),
+                elsewhere: HashMap::from([(Paid::Gemini, self.google.url().to_owned())]),
             },
         );
         let out = String::from_utf8(out).unwrap();
@@ -65,7 +65,7 @@ impl Desk {
 
 #[test]
 fn a_real_picture_needs_a_key_and_a_yes() {
-    let desk = Desk::prepared(StandIn::drawing(PICTURE));
+    let desk = Desk::prepared(drawing(PICTURE));
     let draw = ["draw", "lantern-fox", "1", "--scene", "3"];
 
     let error = desk.gemini(&draw, "y\n").unwrap_err();
@@ -136,7 +136,7 @@ fn the_key_is_never_written_to_the_library() {
 
 #[test]
 fn pretend_pictures_stay_out_of_the_real_library() {
-    let desk = Desk::prepared(StandIn::drawing(PICTURE));
+    let desk = Desk::prepared(drawing(PICTURE));
     let draw = ["--painter", "pretend", "draw", "lantern-fox", "1"];
     let error = desk.story(&draw, "").unwrap_err();
     assert!(error.contains("no story called lantern-fox"), "{error}");
@@ -144,7 +144,7 @@ fn pretend_pictures_stay_out_of_the_real_library() {
 
 #[test]
 fn drawing_needs_a_named_painter() {
-    let desk = Desk::prepared(StandIn::drawing(PICTURE));
+    let desk = Desk::prepared(drawing(PICTURE));
     desk.story(&["key", "set"], "test-key-123").unwrap();
     let error = desk
         .story(&["draw", "lantern-fox", "1", "--yes"], "y\n")
@@ -178,7 +178,7 @@ fn heavy_png() -> Vec<u8> {
 #[test]
 fn a_scene_full_of_heavy_sheets_fits_in_one_request() {
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let desk = Desk::new(StandIn::drawing(PICTURE));
+    let desk = Desk::new(drawing(PICTURE));
     let sheet = heavy_png();
     assert!((5_000_000..7_000_000).contains(&sheet.len()));
     let mut story =
@@ -348,7 +348,7 @@ fn the_thinker_and_the_painter_are_chosen_apart() {
 
 #[test]
 fn a_file_that_is_no_text_is_refused_before_anything_is_asked() {
-    let desk = Desk::new(StandIn::drawing(PICTURE));
+    let desk = Desk::new(drawing(PICTURE));
     let file = desk.dir.path().join("….pdf");
     fs::write(&file, PICTURE).unwrap();
     let name = file.to_str().unwrap();

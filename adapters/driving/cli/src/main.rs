@@ -6,6 +6,7 @@ mod story_file;
 mod tests;
 
 use std::{
+    collections::HashMap,
     env,
     error::Error,
     fmt::Display,
@@ -184,7 +185,8 @@ struct Surroundings<'a> {
     /// Shows a picture to the user.
     open: &'a dyn Fn(&Path) -> io::Result<()>,
     keys: Arc<dyn KeyStore>,
-    gemini_url: Option<String>,
+    /// See [`Config::elsewhere`].
+    elsewhere: HashMap<Paid, String>,
 }
 
 fn main() -> ExitCode {
@@ -199,7 +201,7 @@ fn main() -> ExitCode {
                 .map(|_| ())
         },
         keys: bootstrap::keychain(),
-        gemini_url: None,
+        elsewhere: HashMap::new(),
     };
     match run(Args::parse(), &mut surroundings) {
         Ok(()) => ExitCode::SUCCESS,
@@ -228,7 +230,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             _ => None,
         },
         keys: around.keys.clone(),
-        gemini_url: around.gemini_url.clone(),
+        elsewhere: around.elsewhere.clone(),
     })?;
     match args.command {
         Command::Key {

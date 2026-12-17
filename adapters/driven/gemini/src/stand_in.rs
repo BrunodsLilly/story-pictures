@@ -1,69 +1,12 @@
-//! A local server that plays Google's part in tests.
-
-use std::{
-    io::{BufRead, BufReader, Read, Write},
-    net::{TcpListener, TcpStream},
-    sync::{Arc, Mutex},
-    thread,
-    time::Duration,
-};
+//! Google's replies, and a local server that gives them in tests.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
+pub use https::stand_in::{Answer, Received, StandIn};
 use serde_json::{Value, json};
 
-#[derive(Clone)]
-pub enum Answer {
-    Reply(u16, String),
-    /// Takes the request, then closes the line.
-    HangUp,
-    /// Takes the request and never answers.
-    Silence,
-}
-
-#[derive(Debug, Clone)]
-pub struct Received {
-    /// The request line and headers, as sent.
-    pub head: String,
-    pub body: Value,
-}
-
-pub struct StandIn {
-    url: String,
-    received: Arc<Mutex<Vec<Received>>>,
-}
-
-impl StandIn {
-    /// Answers every request the same way, so a retry would be counted.
-    pub fn start(answer: Answer) -> Self {
-        Self::answering(move |_| answer.clone())
-    }
-
-    /// Answers each request as `answer` says, given its body.
-    pub fn answering(mut answer: impl FnMut(&Value) -> Answer + Send + 'static) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let received = Arc::new(Mutex::new(Vec::new()));
-        let log = received.clone();
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                serve(stream.unwrap(), &mut answer, &log);
-            }
-        });
-        Self { url, received }
-    }
-
-    /// Draws this picture for every request.
-    pub fn drawing(picture: &[u8]) -> Self {
-        Self::start(Answer::Reply(200, picture_reply(picture)))
-    }
-
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-
-    pub fn received(&self) -> Vec<Received> {
-        self.received.lock().unwrap().clone()
-    }
+/// Draws this picture for every request.
+pub fn drawing(picture: &[u8]) -> StandIn {
+    StandIn::start(Answer::Reply(200, picture_reply(picture)))
 }
 
 /// A reply in the documented shape: thinking first, then the picture.
@@ -131,36 +74,4 @@ pub fn thinking_reply(status: &str, mut steps: Vec<Value>) -> String {
         },
     })
     .to_string()
-}
-
-fn serve(stream: TcpStream, answer: &mut impl FnMut(&Value) -> Answer, log: &Mutex<Vec<Received>>) {
-    let mut reader = BufReader::new(stream);
-    let mut head = String::new();
-    while !head.ends_with("\r\n\r\n") {
-        if reader.read_line(&mut head).unwrap() == 0 {
-            return;
-        }
-    }
-    let length = head
-        .lines()
-        .filter_map(|line| line.split_once(':'))
-        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-        .map_or(0, |(_, value)| value.trim().parse().unwrap());
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).unwrap();
-    let body = serde_json::from_slice(&body).unwrap();
-    let answer = answer(&body);
-    log.lock().unwrap().push(Received { head, body });
-    match answer {
-        Answer::Reply(status, text) => {
-            let reply = format!(
-                "HTTP/1.1 {status} Test\r\ncontent-type: application/json\r\n\
-                 content-length: {}\r\nconnection: close\r\n\r\n{text}",
-                text.len()
-            );
-            reader.get_mut().write_all(reply.as_bytes()).unwrap();
-        }
-        Answer::HangUp => {}
-        Answer::Silence => thread::sleep(Duration::from_secs(60)),
-    }
 }

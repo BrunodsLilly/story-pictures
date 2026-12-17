@@ -7,21 +7,23 @@
 use std::{sync::Arc, time::Duration};
 
 use domain::{ApiKey, Cost};
+use https::{
+    Wire, detail,
+    json::{items, object, value},
+};
 use ports::{
     driven::{KeyStore, PortError, PortResult, ThinkError, Thinker},
-    thinking::{
-        Charge, Field, ModelTurn, Shape, Stop, ThinkRequest, Thought, ToolCall, Turn, Value,
-    },
+    thinking::{Charge, ModelTurn, Stop, ThinkRequest, Thought, ToolCall, Turn},
 };
 use serde::Deserialize;
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Value as Json, json};
 
 use crate::{
-    NO_KEY,
-    reply::{Fault, detail, explain, items},
-    wire::{NoReply, Wire},
+    GOOGLE, PATH,
+    reply::{Fault, explain},
 };
 
+const THINKING: &str = "thinking with Gemini";
 const MODEL: &str = "gemini-4-hydrogen";
 /// Below Google's default of `high`, which costs more. The app checks what the
 /// model writes, so a slip costs one more turn.
@@ -53,22 +55,16 @@ pub struct GeminiThinker(Wire);
 
 impl GeminiThinker {
     pub fn new(keys: Arc<dyn KeyStore>) -> Self {
-        Self(Wire::new(keys))
+        Self(Wire::new(&GOOGLE, keys))
     }
 
     /// Sends requests, and the key with them, somewhere other than Google.
-    pub fn at(mut self, base_url: &str) -> Self {
-        self.0.base_url = base_url.trim_end_matches('/').to_owned();
-        self
+    pub fn at(self, base_url: &str) -> Self {
+        Self(self.0.at(base_url))
     }
 
-    pub fn waiting(mut self, timeout: Duration) -> Self {
-        self.0.timeout = timeout;
-        self
-    }
-
-    fn key(&self) -> PortResult<&ApiKey> {
-        self.0.key()?.ok_or_else(|| failed(NO_KEY))
+    pub fn waiting(self, timeout: Duration) -> Self {
+        Self(self.0.waiting(timeout))
     }
 }
 
@@ -78,7 +74,7 @@ impl Thinker for GeminiThinker {
     }
 
     fn ready(&self) -> PortResult<()> {
-        self.key().map(|_| ())
+        self.0.key(THINKING).map(|_| ())
     }
 
     /// Counts every byte sent as a token. A token is about 4 letters and never
@@ -90,15 +86,10 @@ impl Thinker for GeminiThinker {
     }
 
     fn think(&self, request: &ThinkRequest) -> Result<Thought, ThinkError> {
-        let key = self.key().map_err(ThinkError::Free)?;
-        let reply = self.0.post(key, body(request).to_string(), "The answer");
-        let reply = reply.map_err(|NoReply { why, free }| {
-            if free {
-                ThinkError::Free(failed(&why))
-            } else {
-                ThinkError::MaybeCharged(failed(&why))
-            }
-        })?;
+        let key = self.0.key(THINKING).map_err(ThinkError::Free)?;
+        let sent = body(request).to_string();
+        let reply = self.0.post(PATH, key, sent, "The answer");
+        let reply = reply.map_err(|none| none.while_thinking(THINKING))?;
         if reply.status == 200 {
             read(&reply.text, most(request), key)
         } else {
@@ -154,33 +145,6 @@ fn steps(turn: &Turn) -> Vec<Json> {
             });
             results.collect()
         }
-    }
-}
-
-fn object(fields: &[Field]) -> Json {
-    let properties: Map<String, Json> = fields
-        .iter()
-        .map(|field| {
-            let mut schema = schema(&field.shape);
-            schema["description"] = field.about.into();
-            (field.name.to_owned(), schema)
-        })
-        .collect();
-    let required = fields.iter().filter(|f| f.required).map(|f| f.name);
-    json!({
-        "type": "object",
-        "properties": properties,
-        "required": required.collect::<Vec<_>>(),
-    })
-}
-
-fn schema(shape: &Shape) -> Json {
-    match shape {
-        Shape::Text => json!({"type": "string"}),
-        Shape::Whole => json!({"type": "integer"}),
-        Shape::OneOf(values) => json!({"type": "string", "enum": values}),
-        Shape::List(item) => json!({"type": "array", "items": schema(item)}),
-        Shape::Fields(fields) => object(fields),
     }
 }
 
@@ -280,20 +244,6 @@ fn read(body: &str, most: Cost, key: &ApiKey) -> Result<Thought, ThinkError> {
     })
 }
 
-fn value(json: &Json) -> Value {
-    match json {
-        Json::Null => Value::Nothing,
-        Json::Bool(truth) => Value::Truth(*truth),
-        Json::Number(number) => Value::Number(number.as_f64().unwrap_or(f64::NAN)),
-        Json::String(text) => Value::Text(text.clone()),
-        Json::Array(items) => Value::List(items.iter().map(value).collect()),
-        Json::Object(fields) => {
-            let fields = fields.iter().map(|(name, v)| (name.clone(), value(v)));
-            Value::Fields(fields.collect())
-        }
-    }
-}
-
 /// The parts of the reply's `usage` that are charged for.
 #[derive(Deserialize)]
 struct Usage {
@@ -331,5 +281,5 @@ fn price(input: u64, cached: u64, output: u64) -> Cost {
 }
 
 fn failed(why: &str) -> PortError {
-    PortError::new("thinking with Gemini", why)
+    PortError::new(THINKING, why)
 }

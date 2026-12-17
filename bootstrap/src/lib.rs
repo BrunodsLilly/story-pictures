@@ -1,7 +1,7 @@
 //! The only crate that knows the driven adapters. It plugs them into the use
 //! cases and hands the driving ports to an app.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use agent::{Agent, Runs};
 use domain::Provider;
@@ -40,7 +40,7 @@ pub enum ThinkerChoice {
 }
 
 /// Who can be paid, and so needs a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Paid {
     Gemini,
 }
@@ -48,7 +48,7 @@ pub enum Paid {
 impl Paid {
     pub fn provider(self) -> Provider {
         match self {
-            Self::Gemini => gemini::provider(),
+            Self::Gemini => gemini::GOOGLE.provider(),
         }
     }
 }
@@ -62,8 +62,8 @@ pub struct Config {
     pub thinker: Option<ThinkerChoice>,
     /// Where API keys are kept: [`keychain`] on a Mac.
     pub keys: Arc<dyn KeyStore>,
-    /// Draw and think through this address instead of Google's, for tests.
-    pub gemini_url: Option<String>,
+    /// Addresses to use instead of the providers' own, for tests.
+    pub elsewhere: HashMap<Paid, String>,
 }
 
 /// An agent may be handed any of these except `person`.
@@ -111,7 +111,7 @@ pub fn start(config: Config) -> PortResult<App> {
         }
         Some(ThinkerChoice::Gemini) => {
             let thinker = GeminiThinker::new(config.keys.clone());
-            Some(Arc::new(match &config.gemini_url {
+            Some(Arc::new(match config.elsewhere.get(&Paid::Gemini) {
                 Some(url) => thinker.at(url),
                 None => thinker,
             }))
@@ -126,7 +126,7 @@ pub fn start(config: Config) -> PortResult<App> {
         ),
         Some(PainterChoice::Gemini) => {
             let painter = GeminiPainter::new(config.keys.clone());
-            let painter = match &config.gemini_url {
+            let painter = match config.elsewhere.get(&Paid::Gemini) {
                 Some(url) => painter.at(url),
                 None => painter,
             };

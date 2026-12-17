@@ -9,16 +9,17 @@ workspace = true
 
 [features]
 # The local stand-in for Google's server, for other crates' tests.
-testing = []
+testing = ["https/testing"]
 
 [dependencies]
 base64.workspace = true
 domain.workspace = true
+https.workspace = true
 ports.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-ureq.workspace = true
 
 [dev-dependencies]
 fakes.workspace = true
+https = { workspace = true, features = ["testing"] }
 ports = { workspace = true, features = ["testing"] }

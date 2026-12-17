@@ -22,8 +22,10 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("usecases", &["domain", "person", "ports", "prompts"]),
         ("fakes", &["domain", "ports"]),
         ("files", &["domain", "ports"]),
-        ("gemini", &["domain", "ports"]),
+        ("gemini", &["domain", "https", "ports"]),
         ("html", &["domain", "ports"]),
+        // No adapter itself: what the paid adapters share.
+        ("https", &["domain", "ports"]),
         ("keychain", &["domain", "ports"]),
         ("shrink", &["domain", "ports"]),
         ("sqlite", &["domain", "ports"]),
@@ -48,7 +50,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
 const RESERVED: &[(&str, &str)] = &[
     ("image", "shrink"),
     ("security-framework", "keychain"),
-    ("ureq", "gemini"),
+    ("ureq", "https"),
 ];
 
 fn main() -> ExitCode {

@@ -9,18 +9,30 @@ pub mod stand_in;
 #[cfg(test)]
 mod tests;
 mod thinker;
-mod wire;
 
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use domain::{ApiKey, Cost, ImageFormat, SizeLimit};
+use domain::{Cost, ImageFormat, SizeLimit};
+use https::{Service, Wire};
 use ports::driven::{KeyStore, PaintRequest, Painter, Painting, PortError, PortResult};
 use serde_json::json;
 
 pub use thinker::GeminiThinker;
-pub use wire::provider;
-use wire::{NoReply, Wire};
+
+pub static GOOGLE: Service = Service {
+    id: "gemini",
+    product: "Gemini",
+    company: "Google",
+    usage: "Google AI Studio",
+    base_url: "https://generativelanguage.googleapis.com",
+    key_header: ("x-goog-api-key", ""),
+    // The version of the API that Google's examples ask for.
+    headers: &[("api-revision", "2026-05-20")],
+    // Google advises at least this for its slowest pictures.
+    timeout: Duration::from_secs(300),
+};
+const PATH: &str = "/v1beta/interactions";
 
 const MODEL: &str = "gemini-nano-banana-3";
 /// The most one request may hold, prompt and sheets together:
@@ -34,30 +46,22 @@ const LARGEST_SHEET: SizeLimit = SizeLimit {
     long_side: 1_536,
     bytes: 1_000_000,
 };
-/// What a missing key is told.
-const NO_KEY: &str =
-    "there is no Gemini API key yet; on a Mac, store one with: story key set gemini";
+const DRAWING: &str = "drawing with Gemini";
 
 pub struct GeminiPainter(Wire);
 
 impl GeminiPainter {
     pub fn new(keys: Arc<dyn KeyStore>) -> Self {
-        Self(Wire::new(keys))
+        Self(Wire::new(&GOOGLE, keys))
     }
 
     /// Sends requests, and the key with them, somewhere other than Google.
-    pub fn at(mut self, base_url: &str) -> Self {
-        self.0.base_url = base_url.trim_end_matches('/').to_owned();
-        self
+    pub fn at(self, base_url: &str) -> Self {
+        Self(self.0.at(base_url))
     }
 
-    pub fn waiting(mut self, timeout: Duration) -> Self {
-        self.0.timeout = timeout;
-        self
-    }
-
-    fn key(&self) -> PortResult<&ApiKey> {
-        self.0.key()?.ok_or_else(|| failed(NO_KEY))
+    pub fn waiting(self, timeout: Duration) -> Self {
+        Self(self.0.waiting(timeout))
     }
 }
 
@@ -67,7 +71,7 @@ impl Painter for GeminiPainter {
     }
 
     fn ready(&self) -> PortResult<()> {
-        self.key().map(|_| ())
+        self.0.key(DRAWING).map(|_| ())
     }
 
     fn estimate(&self, sheets: usize) -> Cost {
@@ -79,10 +83,10 @@ impl Painter for GeminiPainter {
     }
 
     fn paint(&self, request: &PaintRequest) -> PortResult<Painting> {
-        let key = self.key()?;
+        let key = self.0.key(DRAWING)?;
         let body = body(request)?;
-        let reply = self.0.post(key, body, "The picture");
-        let reply = reply.map_err(|NoReply { why, .. }| failed(&why))?;
+        let reply = self.0.post(PATH, key, body, "The picture");
+        let reply = reply.map_err(|none| failed(&none.why))?;
         reply::read(reply.status, &reply.text, request.sheets.len(), key).map_err(|e| failed(&e))
     }
 }
@@ -128,5 +132,5 @@ fn body(request: &PaintRequest) -> PortResult<String> {
 }
 
 fn failed(why: &str) -> PortError {
-    PortError::new("drawing with Gemini", why)
+    PortError::new(DRAWING, why)
 }
