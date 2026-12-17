@@ -44,7 +44,7 @@ impl Choice for PainterChoice {
 
     fn called(self) -> &'static str {
         match self {
-            Self::Pretend => "the pretend painter",
+            Self::Pretend => "the pretend painter (placeholder cards)",
             Self::Gemini => "Google's Nano Banana 3",
             Self::Xai => "xAI's Grok Imagine 2.0",
         }
@@ -84,7 +84,7 @@ impl Choice for ThinkerChoice {
 
     fn called(self) -> &'static str {
         match self {
-            Self::Pretend => "the pretend thinker",
+            Self::Pretend => "the pretend thinker (only counts words)",
             Self::Gemini => "Google's Gemini 4 Hydrogen",
             Self::Anthropic => "Anthropic's Claude Opus 5.5",
             Self::Xai => "xAI's Grok 4.7",

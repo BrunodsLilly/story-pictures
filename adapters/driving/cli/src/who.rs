@@ -29,7 +29,7 @@ pub fn key_owner() -> impl TypedValueParser<Value = Paid> {
 fn about<T: Choice>(choice: T) -> String {
     match choice.paid() {
         Some(_) => format!("{}, paid for with your API key", choice.called()),
-        None => format!("{}, free, for trying things out", choice.called()),
+        None => format!("{}, free", choice.called()),
     }
 }
 
@@ -187,7 +187,7 @@ fn show(around: &mut Surroundings<'_>, chosen: Chosen) -> io::Result<()> {
 
 fn saved<T: Choice>(choice: Option<T>) -> String {
     match choice {
-        Some(choice) => format!("{} ({})", choice.name(), about(choice)),
+        Some(choice) => format!("{} - {}", choice.name(), about(choice)),
         None => "nobody saved, so name one each time".to_owned(),
     }
 }

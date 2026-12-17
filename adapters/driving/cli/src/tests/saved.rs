@@ -48,8 +48,8 @@ fn claude_plans_and_grok_draws_once_that_is_saved() {
     let choose = ["settings", "--thinker", "anthropic", "--painter", "xai"];
     let told = desk.story(&choose, "").unwrap();
     for part in [
-        "Thinker: anthropic (Anthropic's Claude Opus 5.5, paid for with your API key)",
-        "Painter: xai (xAI's Grok Imagine 2.0, paid for with your API key)",
+        "Thinker: anthropic - Anthropic's Claude Opus 5.5, paid for with your API key",
+        "Painter: xai - xAI's Grok Imagine 2.0, paid for with your API key",
         "story key set anthropic",
         "story key set xai",
     ] {

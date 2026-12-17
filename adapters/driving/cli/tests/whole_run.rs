@@ -429,7 +429,9 @@ fn a_saved_choice_works_without_flags_and_a_flag_still_wins() {
     let out = run.story(&make);
     let told = String::from_utf8(out.stdout).unwrap();
     assert!(
-        told.contains("Planned by the pretend thinker, drawn by the pretend painter."),
+        told.contains(
+            "Planned by the pretend thinker (only counts words), drawn by the pretend painter"
+        ),
         "{told}"
     );
     assert!(told.contains("home/pretend/pictures/fen/sheets"), "{told}");
