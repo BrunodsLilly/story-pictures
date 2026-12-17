@@ -20,6 +20,7 @@ fn allowed() -> BTreeMap<&'static str, &'static [&'static str]> {
         ("ports", &["domain"]),
         ("person", &["domain", "ports"]),
         ("usecases", &["domain", "person", "ports", "prompts"]),
+        ("anthropic", &["domain", "https", "ports"]),
         ("fakes", &["domain", "ports"]),
         ("files", &["domain", "ports"]),
         ("gemini", &["domain", "https", "ports"]),
