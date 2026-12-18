@@ -222,6 +222,7 @@ In a library from before scenes had ids, the scene that was number 4 is called `
 | `story draw <story> <session>` | Draws the scenes with no picture yet. `--scene 2` draws one again. |
 | `story choose <story> <session> <scene> <attempt>` | Goes back to an earlier attempt. |
 | `story book <story> <session>` | Makes the booklet for paper and the one for a screen. `--pictures-only` leaves out the words. |
+| `story site` | Makes the public web site with the example books, from `examples/` into `dist/`. Opens no library. |
 
 `<scene>` is a number or an id. `--thinker <name>` with `make`, and `--painter <name>` with any command, win over the saved choice.
 
@@ -263,6 +264,17 @@ Your files and the saved pictures always keep their full size. The app makes sma
 | Picture on a screen | 1,600 pixels | 0.4 MB | Sharp on a phone or laptop, and 26 pictures stay under 15 MB. |
 
 Google does not say what size of sheet is best, so 1,536 is our own choice. In a test, 26 pictures of 5 MB each made 22 MB for paper and 10 MB for a screen, in about 15 seconds.
+
+## The public site
+
+https://brunodslilly.github.io/story-pictures/ shows two finished books: the first chapter of *The Wonderful Wizard of Oz* (public domain) and *A Chair for the Dragon*, an original story. Their words and small pictures are in `examples/oz-chapter-1/` and `examples/chair-for-the-dragon/`, and the site's own words in `examples/site.toml`. Every push to `main` builds and publishes it.
+
+```bash
+story site
+open dist/index.html
+```
+
+The two books were taken out of their booklets with `scripts/extract_example.py`, which makes each picture a JPEG at most 1,200 pixels wide and removes its metadata.
 
 ## Checks
 

@@ -1,0 +1,36 @@
+# The words of the public site that `story site` makes. Text uses the marks the
+# app reads in a story: a blank line starts a paragraph, *stars* give emphasis.
+title = "Story pictures"
+lead = """
+An app that turns the text a parent reads aloud into a printed picture booklet, so a toddler can follow along in books with few pictures."""
+credit = "Pictures drawn by Google Gemini from approved reference sheets."
+code = "https://github.com/BrunodsLilly/story-pictures"
+author_site = "https://brunodslilly.github.io"
+books = ["oz-chapter-1", "chair-for-the-dragon"]
+
+[[sections]]
+heading = "How it works"
+text = """
+It cuts the text into scenes and draws one picture for each. First it draws a reference sheet for every character, place and thing, and a person approves each sheet. Every picture is then drawn from those approved sheets, never from the previous picture: a copy of a copy drifts.
+
+The core is written in Rust, with ports and adapters around it, so the AI provider can be swapped. It runs from the command line today. Web and iPhone apps are designed for, not built."""
+
+[[sections]]
+heading = "What it cost"
+text = """
+*The Wonderful Wizard of Oz, chapter 1:* 1,145 words and 27 pictures, about $2.32 including tests, and $0.78 more to redraw 11 pictures that had the storm wrong. The redrawn ones are shown here.
+
+*A Chair for the Dragon:* 8 reference sheets and 26 pictures, $2.22."""
+
+[[sections]]
+heading = "What broke"
+text = """
+*The first plan was gray and still.* Five of the first seven pictures for the Oz chapter showed nobody. One request for bright colors, lively poses and a character in nearly every picture fixed it, and that is now the default look.
+
+*The house came back down.* Six pictures showed sun or the ground outside while the house should be up in the cyclone. The plan never said that the house was in the air.
+
+*Some pictures got the mood or the details wrong.* Some smiled where the text is bleak or tense, and two showed a farmhouse and trees where the text says there were none.
+
+*The reference sheets were too big to send.* Four of them saved as PNG went over Google's 20 MB limit for a request, so sheets are now saved as JPEG.
+
+*Looks still drift a little.* In one test picture, Dorothy's checked collar came out white."""
