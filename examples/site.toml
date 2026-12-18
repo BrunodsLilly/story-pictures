@@ -18,7 +18,7 @@ The core is written in Rust, with ports and adapters around it, so the AI provid
 [[sections]]
 heading = "What it cost"
 text = """
-*The Wonderful Wizard of Oz, chapter 1:* 1,145 words and 27 pictures, about $2.32 including tests, and $0.78 more to redraw 11 pictures that had the storm wrong. The redrawn ones are shown here.
+*The Wonderful Wizard of Oz, chapter 1:* 1,145 words and 27 pictures, about $2.32 including tests. Redrawing the 11 pictures that had the storm wrong cost $0.78 more; the pictures shown here are the first ones.
 
 *A Chair for the Dragon:* 8 reference sheets and 26 pictures, $2.22."""
 
