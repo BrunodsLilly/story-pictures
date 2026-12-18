@@ -1,0 +1,234 @@
+# Made by scripts/extract_example.py. Each page is one picture and the
+# words read while it is shown.
+title = "A Chair for the Dragon"
+about = """
+An original story: a fox and a hippo carry the King's last invitation to a shy dragon. 26 pictures."""
+
+[[pages]]
+picture = "01.jpg"
+text = """
+Under a round green hill, beside a slow brown river, lived a hippopotamus named Boon. He had a round front door, a round kettle and a round middle, and he liked all three just as they were."""
+
+[[pages]]
+picture = "02.jpg"
+text = """
+One morning, between first breakfast and second breakfast, there came a knock.
+
+It was Tuppence the fox, who carried the King's letters. She was small and quick and red as an autumn leaf.
+
+"Boon!" she said. "Tonight is the King's feast! But I have one letter left, and it's a long way to go. Will you come with me?""""
+
+[[pages]]
+picture = "03.jpg"
+text = """
+Boon read the name on the letter. Then he read it again.
+
+"Grumbold," he said. "Grumbold the *dragon*? But Tuppence, he took my teapot."
+
+"I know," said Tuppence.
+
+"My *blue* teapot."
+
+"I know. But look. The King wrote his name, in his very best writing.""""
+
+[[pages]]
+picture = "04.jpg"
+text = """
+Boon thought for a long time. Then he packed six buns and put on his scarf.
+
+"It's too far to go by yourself," he said. And off they went, singing:
+
+> Over the hill and stone by stone,
+> nobody walks this road alone."""
+
+[[pages]]
+picture = "05.jpg"
+text = """
+By noon they came to the Stony Hills, where the meerkats live. Meerkats dig all day with tiny shovels, and they are very proud of their beards.
+
+Out they popped. One, two, three, four, five, six, seven!
+
+"Who goes there?" said Dob, whose beard reached his toes.
+
+"A letter from the King," said Tuppence, "for Grumbold the dragon."
+
+"*Grumbold!*" cried all seven. "He took our soup pot! Our big gold soup pot!"
+
+"The King wants him to come," said Tuppence."""
+
+[[pages]]
+picture = "06.jpg"
+text = """
+The meerkats muttered into their beards. *Mutter, mutter, mutter.* But they loved the King. So Dob lit his lantern and led the friends down, down, under the hills, and out the other side.
+
+> Over the hill and stone by stone,
+> nobody walks this road alone."""
+
+[[pages]]
+picture = "07.jpg"
+text = """
+Next came Hushwood, where the elephants live. They are tall and silver and very old, and they walk so softly that not one leaf wakes up.
+
+Lady Amabel bent her great head down. "Grumbold took our silver bell," she said. "We rang it every night to welcome the stars."
+
+"Are you mad at him?" asked Boon, who was still a little mad himself.
+
+"I am sad," said Lady Amabel. "But the King has never written a wrong name.""""
+
+[[pages]]
+picture = "08.jpg"
+text = """
+And she lifted them onto her back and carried them across the wide, shining river."""
+
+[[pages]]
+picture = "09.jpg"
+text = """
+Then came the mountain. Up and up it went.
+
+Tuppence was quick, but her legs were little, and soon they were tired. Boon was slow, but he was strong. So Boon carried Tuppence, one big foot and then the other, all the way to the top."""
+
+[[pages]]
+picture = "10.jpg"
+text = """
+There was a cave. From inside the cave came a sound.
+
+"Is it a roar?" whispered Boon.
+
+They listened.
+
+*Snff.*
+
+It was not a roar. It was a sniffle."""
+
+[[pages]]
+picture = "11.jpg"
+text = """
+The cave was full to the top with pots and bells and hats and left boots. In the middle sat somebody very large, with a blanket over his head.
+
+"Go away," said the blanket. "Please."
+
+The blanket was shaking."""
+
+[[pages]]
+picture = "12.jpg"
+text = """
+"Don't be afraid," said Tuppence. "We've brought you good news."
+
+One green claw came out and took the letter."""
+
+[[pages]]
+picture = "13.jpg"
+text = """
+> Dear Grumbold,
+> There is a chair for you at my table.
+> I made it myself.
+> Please come.
+> Love, the King
+
+"This is a mistake," said Grumbold. "I'm the one who took everything. Does the King know?"
+
+"He knows," said Tuppence.
+
+"All of it?"
+
+"All of it. And he wrote your name anyway."
+
+A big tear rolled down Grumbold's warm nose and went *tsss*."""
+
+[[pages]]
+picture = "14.jpg"
+text = """
+"I thought if my cave was full, I wouldn't be lonely," he said.
+
+"Did it work?" asked Boon.
+
+"No," said Grumbold."""
+
+[[pages]]
+picture = "15.jpg"
+text = """
+He dug through the pile and held out a blue teapot. "This is yours. I'm sorry."
+
+Boon looked at the teapot. He looked at the dragon. He had been mad for a long, long time.
+
+But Grumbold was sorry. And if the King had a chair for Grumbold, then Boon had a cup for him."""
+
+[[pages]]
+picture = "16.jpg"
+text = """
+"I forgive you," said Boon. "And that teapot makes enough for three.""""
+
+[[pages]]
+picture = "17.jpg"
+text = """
+When the tea was gone, the sun was low.
+
+"The feast!" cried Tuppence. "It took us all day to get here! We'll never be back in time!"
+
+Grumbold looked at his dusty wings. "I can fly," he said shyly. "I just never had anywhere to go.""""
+
+[[pages]]
+picture = "18.jpg"
+text = """
+They packed up the pot and the bell, the hats and the left boots. And *whoosh!* Over the mountain, over the wood, over the hills they flew, and now there were three voices singing:
+
+> Over the hill and stone by stone,
+> nobody walks this road alone."""
+
+[[pages]]
+picture = "19.jpg"
+text = """
+The King's table was long and bright with lanterns. When Grumbold landed, everyone went quiet.
+
+Grumbold tried to hide behind Boon. It did not work at all."""
+
+[[pages]]
+picture = "20.jpg"
+text = """
+Then somebody jumped up from the table and came running. It was the King!
+
+He was not big. He was a Lamb, with sawdust in his wool, and his crown had slipped over one ear because he was running so fast."""
+
+[[pages]]
+picture = "21.jpg"
+text = """
+"I'm sorry," Grumbold began. "I'm not good enough to—"
+
+But the King was already hugging his nose.
+
+"You came!" said the King. "I've been watching for you all day!""""
+
+[[pages]]
+picture = "22.jpg"
+text = """
+And there was the chair. It was as big as a haystack and as strong as an oak, with a hole in the back just right for a tail."""
+
+[[pages]]
+picture = "23.jpg"
+text = """
+Grumbold saw a mark on the King's hoof, where the making had hurt him.
+
+"Did you do that for me?" he asked.
+
+"Yes," said the King. "And I would do it all again.""""
+
+[[pages]]
+picture = "24.jpg"
+text = """
+Grumbold gave everything back. The meerkats filled their gold pot with soup, and Dob scooted over.
+
+"Sit by me," he said gruffly. "You can keep it hot.""""
+
+[[pages]]
+picture = "25.jpg"
+text = """
+Lady Amabel rang the silver bell, and one by one the stars came out. Boon poured the tea."""
+
+[[pages]]
+picture = "26.jpg"
+text = """
+Tuppence fell asleep against a warm green side.
+
+And next to Grumbold there was one more chair. It was not very big, and it was not very tall. The King had made it himself.
+
+It was just your size."""

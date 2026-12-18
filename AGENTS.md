@@ -83,7 +83,7 @@ A painter implements `Painter`, a language model implements `Thinker`. Neither t
 - Prices, limits and the API's shape come from each provider's own docs. They sit in named constants in its adapter with the link and the date checked; update the date when you recheck.
 - Ports are plain blocking calls, one picture or one answer per call. No callbacks, no async: UniFFI and progress both rely on it.
 - An API key travels as `domain::ApiKey`, which cannot be printed, and is kept by a `KeyStore`, one for each provider. It never goes in arguments, environment variables, messages, logs or the database. The core knows nothing of the Keychain: the iPhone app will bring its own `KeyStore`.
-- API keys, book text, sheets and pictures never go in git, except the made-up ones in `examples/`. `books/` is ignored.
+- API keys, book text, sheets and pictures never go in git, except the made-up ones in `examples/` and the two published example books there: `examples/oz-chapter-1/` (public-domain text) and `examples/chair-for-the-dragon/` (Bruno's own story), each its words and small JPEGs with no metadata, made by `scripts/extract_example.py`. Nothing else from a real book. `books/` stays ignored.
 
 ## Working here
 - Run `cargo xtask check` before every commit (dependency rules, format, clippy, tests).

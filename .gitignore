@@ -5,3 +5,5 @@
 /books
 # Booklets made while trying things out.
 /*.html
+# The public site, made by `story site`.
+/dist
