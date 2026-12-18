@@ -1,6 +1,8 @@
-//! Pictures as plain files in one folder, and the saved choices in a small one.
+//! Pictures as plain files in one folder, the saved choices in a small one, and
+//! the public site's example books in another.
 
 mod choices;
+mod examples;
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -12,6 +14,7 @@ use domain::{Image, PictureName};
 use ports::driven::{PictureStore, PortError, PortResult};
 
 pub use choices::ChoiceFile;
+pub use examples::ExampleFolder;
 
 pub struct PictureFolder {
     root: PathBuf,

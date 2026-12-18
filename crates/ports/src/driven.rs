@@ -170,3 +170,80 @@ pub trait BookletRenderer: Send + Sync {
     /// For a phone or a computer: one picture at a time.
     fn screen(&self, booklet: &Booklet) -> PortResult<String>;
 }
+
+/// What the public site says about the app, in the marks that
+/// [`domain::words`] reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteText {
+    pub title: String,
+    pub lead: String,
+    pub sections: Vec<SiteSection>,
+    /// Under every page, such as who drew the pictures.
+    pub credit: String,
+    /// The address of the code.
+    pub code: String,
+    /// The address of the author's own site.
+    pub author_site: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteSection {
+    pub heading: String,
+    pub text: String,
+}
+
+/// A finished book that the site shows, page by page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExampleBook {
+    pub slug: Slug,
+    pub title: String,
+    pub about: String,
+    pub pages: Vec<ExamplePage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExamplePage {
+    /// Read while the picture is shown.
+    pub words: String,
+    pub picture: Image,
+}
+
+/// Where the site's words and example books are kept.
+pub trait Showcase: Send + Sync {
+    fn text(&self) -> PortResult<SiteText>;
+    /// In the order the site shows them.
+    fn books(&self) -> PortResult<Vec<ExampleBook>>;
+}
+
+/// A book as a link on the home page. Paths are relative to that page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookLink {
+    pub title: String,
+    pub about: Vec<Block>,
+    pub href: String,
+    pub cover: String,
+}
+
+/// A book's own page. Paths are relative to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownBook {
+    pub title: String,
+    pub about: Vec<Block>,
+    /// The home page.
+    pub home: String,
+    pub pages: Vec<ShownPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownPage {
+    pub number: u32,
+    pub words: Vec<Block>,
+    pub picture: String,
+}
+
+/// The pages of the public site. Each needs no script, and reaches other files
+/// only by the relative paths it is given.
+pub trait SiteRenderer: Send + Sync {
+    fn home(&self, text: &SiteText, books: &[BookLink]) -> PortResult<String>;
+    fn book(&self, text: &SiteText, book: &ShownBook) -> PortResult<String>;
+}

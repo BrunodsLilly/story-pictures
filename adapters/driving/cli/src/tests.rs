@@ -437,3 +437,76 @@ fn yes_and_no_answer_a_question_of_the_models() {
         );
     }
 }
+
+/// The site from the real `examples/`, as GitHub builds it.
+#[test]
+fn the_site_is_built_from_the_examples_and_every_link_leads_to_a_file() {
+    let desk = Desk::new(drawing(PICTURE));
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
+    let out = desk.dir.path().join("dist");
+    let told = desk.story(
+        &[
+            "site",
+            "--examples",
+            examples.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert!(told.unwrap().starts_with("Wrote 56 files."));
+    // No library was opened.
+    assert!(!desk.dir.path().join("library.db").exists());
+
+    let pages = [
+        "index.html",
+        "oz-chapter-1/index.html",
+        "chair-for-the-dragon/index.html",
+    ];
+    let mut pictures = 0;
+    for page in pages {
+        let html = fs::read_to_string(out.join(page)).unwrap();
+        assert!(!html.to_lowercase().contains("<script"), "{page}");
+        let folder = out.join(page).parent().unwrap().to_owned();
+        for kind in ["href=\"", "src=\""] {
+            for link in html
+                .split(kind)
+                .skip(1)
+                .map(|rest| rest.split('"').next().unwrap())
+            {
+                let outside = [
+                    "https://github.com/BrunodsLilly/",
+                    "https://brunodslilly.github.io",
+                ];
+                if outside.iter().any(|start| link.starts_with(start)) || link == "data:," {
+                    continue;
+                }
+                assert!(
+                    !link.contains(':') && !link.starts_with('/'),
+                    "{page}: {link}"
+                );
+                let (file, _) = link.split_once('#').unwrap_or((link, ""));
+                let target = if file.is_empty() {
+                    out.join(page)
+                } else {
+                    folder.join(file)
+                };
+                assert!(target.is_file(), "{page}: {link}");
+                pictures += usize::from(link.ends_with(".jpg"));
+            }
+        }
+    }
+    // Each picture on its book's page, and the covers on the home page.
+    assert_eq!(pictures, 27 + 26 + 2);
+
+    // Small enough for a phone, and for a public repository.
+    let mut total = 0;
+    for book in ["oz-chapter-1", "chair-for-the-dragon"] {
+        for entry in fs::read_dir(examples.join(book)).unwrap() {
+            let size = entry.unwrap().metadata().unwrap().len();
+            assert!(size < 200_000);
+            total += size;
+        }
+    }
+    assert!(total < 10_000_000);
+}

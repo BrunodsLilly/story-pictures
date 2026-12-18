@@ -1,12 +1,16 @@
 //! The booklet as one web page that needs nothing else: `print` for US Letter
-//! paper and `screen` for a phone or a computer.
+//! paper and `screen` for a phone or a computer. And `site`, the public pages
+//! about the app.
 
 mod print;
 mod screen;
+mod site;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use domain::{Block, Line};
-use ports::driven::{Booklet, BookletPage, BookletRenderer, PortResult};
+use ports::driven::{
+    BookLink, Booklet, BookletPage, BookletRenderer, PortResult, ShownBook, SiteRenderer, SiteText,
+};
 
 pub struct HtmlRenderer;
 
@@ -17,6 +21,16 @@ impl BookletRenderer for HtmlRenderer {
 
     fn screen(&self, booklet: &Booklet) -> PortResult<String> {
         Ok(screen::document(booklet))
+    }
+}
+
+impl SiteRenderer for HtmlRenderer {
+    fn home(&self, text: &SiteText, books: &[BookLink]) -> PortResult<String> {
+        Ok(site::home(text, books))
+    }
+
+    fn book(&self, text: &SiteText, book: &ShownBook) -> PortResult<String> {
+        Ok(site::book(text, book))
     }
 }
 
@@ -73,6 +87,7 @@ fn escape(text: &str) -> String {
 mod tests {
     use super::*;
     use domain::{Audience, Image};
+    use ports::driven::ShownPage;
 
     /// A picture alone, one with words, and one with very many.
     fn booklet() -> Booklet {
@@ -129,6 +144,55 @@ mod tests {
             assert_eq!(html.matches(&format!("id=\"{id}\"")).count(), 1, "{id}");
         }
         assert!(!html.contains("http://") && !html.contains("https://"));
+    }
+
+    fn site_text() -> SiteText {
+        SiteText {
+            title: "Pictures & <more>".into(),
+            lead: "A *lead*.".into(),
+            sections: vec![ports::driven::SiteSection {
+                heading: "What broke".into(),
+                text: "*The house* came down.".into(),
+            }],
+            credit: "Drawn by someone.".into(),
+            code: "https://example.com/code".into(),
+            author_site: "https://example.com".into(),
+        }
+    }
+
+    #[test]
+    fn the_site_has_no_script_and_only_the_paths_it_was_given() {
+        let link = BookLink {
+            title: "Fox".into(),
+            about: domain::words("A fox."),
+            href: "fox/index.html".into(),
+            cover: "fox/01.jpg".into(),
+        };
+        let home = HtmlRenderer.home(&site_text(), &[link]).unwrap();
+        assert!(home.contains("<h1>Pictures &amp; &lt;more&gt;</h1>"));
+        assert!(home.contains("<a href=\"fox/index.html\"><img src=\"fox/01.jpg\" alt=\"\">"));
+        assert!(home.contains("<h2>What broke</h2>"));
+        assert!(home.contains("<p><em>The house</em> came down.</p>"));
+        assert!(home.contains("<footer><p>Drawn by someone.</p>"));
+        assert!(home.contains("<meta name=\"description\" content=\"A lead.\">"));
+
+        let book = ShownBook {
+            title: "Fox".into(),
+            about: domain::words("A fox."),
+            home: "../index.html".into(),
+            pages: vec![ShownPage {
+                number: 3,
+                words: domain::words("Hop <b>!"),
+                picture: "03.jpg".into(),
+            }],
+        };
+        let page = HtmlRenderer.book(&site_text(), &book).unwrap();
+        assert!(page.contains("<a href=\"../index.html\">Pictures &amp; &lt;more&gt;</a>"));
+        assert!(page.contains("<img src=\"03.jpg\" alt=\"Picture 3\" loading=\"lazy\">"));
+        assert!(page.contains("<p>Hop &lt;b&gt;!</p>"));
+        for html in [home, page] {
+            assert!(!html.contains("<script"));
+        }
     }
 
     /// Four short lines, six long ones, and a great many words.

@@ -1,0 +1,38 @@
+:root {
+  color-scheme: light dark;
+  --paper: #faf7f0; --ink: #2b2622; --quiet: #6d655c; --line: #e2dccf; --link: #8a3d12;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #1b1917; --ink: #ece6dc; --quiet: #b0a79b; --line: #3a3530; --link: #f0a46c; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  max-width: 46rem; margin: 0 auto; padding: 0 1.25rem;
+  background: var(--paper); color: var(--ink);
+  font: 1.125rem/1.6 Georgia, "Times New Roman", serif; overflow-wrap: break-word;
+}
+a { color: var(--link); text-underline-offset: 0.15em; }
+header, footer, h1, h2, .books span, .number {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1.25rem; padding: 1.25rem 0 0.5rem; }
+header > * { padding: 0.5rem 0; }
+header a { color: inherit; }
+header > :first-child { font-weight: 650; }
+nav { display: flex; gap: 1.25rem; }
+h1 { margin: 1rem 0 0.75rem; font-size: 2rem; line-height: 1.2; text-wrap: balance; }
+h2 { margin: 2.5rem 0 0.75rem; font-size: 1.3rem; }
+p, blockquote { margin: 0 0 1rem; }
+blockquote { margin-left: 1.2rem; font-style: italic; }
+.lead { font-size: 1.2rem; }
+img { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--line); }
+.books { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; padding: 0; list-style: none; }
+.books a { display: block; text-decoration: none; }
+.books span { display: block; margin: 0.6rem 0 0.25rem; font-weight: 600; text-decoration: underline; }
+.books .words { color: var(--quiet); font-size: 1rem; }
+figure { margin: 2rem 0 0; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); scroll-margin-top: 1rem; }
+figcaption { margin-top: 0.9rem; }
+.number { float: left; margin: 0.15rem 0.75rem 0 0; color: var(--quiet); font-size: 0.85rem; text-decoration: none; }
+footer { margin-top: 3rem; padding: 1.25rem 0 2.5rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: 0.95rem; }
+footer a { color: inherit; }

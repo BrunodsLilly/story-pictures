@@ -545,3 +545,16 @@ pub trait MakeBook: Send + Sync {
     /// Goes on after `Trouble`.
     fn again(&self, run: &RunId) -> AppResult<()>;
 }
+
+/// One file of the public site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SiteFile {
+    /// Relative, with `/` between folders.
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The public site about the app, with its example books. Needs no library.
+pub trait MakeSite: Send + Sync {
+    fn site(&self) -> AppResult<Vec<SiteFile>>;
+}

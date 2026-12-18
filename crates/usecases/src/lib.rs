@@ -9,6 +9,7 @@ mod plan;
 mod quotes;
 mod scenes;
 mod sheets;
+mod site;
 #[cfg(test)]
 mod tests;
 mod thinking;
@@ -25,6 +26,7 @@ use ports::{
 };
 
 pub use quotes::Quotes;
+pub use site::SiteMaker;
 pub use thinking::Budgets;
 
 pub struct UseCases {

@@ -132,6 +132,17 @@ enum Command {
         scene: SceneRef,
         attempt: u32,
     },
+    /// Make the public web site about the app, with the example books, from
+    /// the words and pictures in a folder. Opens no library
+    Site {
+        /// Where `site.toml` and the books are
+        #[arg(long, default_value = "examples")]
+        examples: PathBuf,
+        /// The folder to write it to. Files of the same name are replaced; no other
+        /// file is touched
+        #[arg(long, default_value = "dist")]
+        out: PathBuf,
+    },
     /// Make the booklet twice: to print, and to read on a phone or computer
     Book {
         story: String,
@@ -183,6 +194,10 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> {
+    // Needs no library, no home folder and nobody to work.
+    if let Command::Site { examples, out } = &args.command {
+        return write_site(around, examples, out);
+    }
     let home = match args.home {
         Some(home) => home,
         None => env::home_dir()
@@ -218,7 +233,7 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
     })?;
     match args.command {
         // Done above, before there was an app.
-        Command::Settings { .. } => {}
+        Command::Settings { .. } | Command::Site { .. } => {}
         Command::Key {
             command: KeyCommand::Set { provider },
         } => {
@@ -322,6 +337,31 @@ fn run(args: Args, around: &mut Surroundings<'_>) -> Result<(), Box<dyn Error>> 
             save_booklets(around, [(&print, &to_print), (&screen, &to_read)])?;
         }
     }
+    Ok(())
+}
+
+fn write_site(
+    around: &mut Surroundings<'_>,
+    examples: &Path,
+    out: &Path,
+) -> Result<(), Box<dyn Error>> {
+    // Made in full before anything is written.
+    let files = bootstrap::site(examples.to_owned()).site()?;
+    for file in &files {
+        let path = out.join(&file.path);
+        let named = |e: io::Error| format!("{}: {e}", path.display());
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(named)?;
+        }
+        fs::write(&path, &file.bytes).map_err(named)?;
+    }
+    let home = out.join("index.html");
+    writeln!(
+        around.out,
+        "Wrote {} files. Open {}",
+        files.len(),
+        home.display()
+    )?;
     Ok(())
 }
 

@@ -8,20 +8,20 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 use agent::{Agent, Runs};
 use anthropic::ClaudeThinker;
 use fakes::{PretendPainter, PretendThinker};
-use files::PictureFolder;
+use files::{ExampleFolder, PictureFolder};
 use gemini::{GeminiPainter, GeminiThinker};
 use html::HtmlRenderer;
 use person::{AcceptCost, AllowChanges, AllowThinking, ApproveSheets, KeepKey};
 use ports::{
     driven::{KeyStore, Painter, PortError, PortResult, Thinker},
     driving::{
-        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBook, MakeBooklet, PlanBook,
+        DrawByHand, DrawScenes, DrawSheets, ImportStory, MakeBook, MakeBooklet, MakeSite, PlanBook,
         ShowScenes, ShowSheets,
     },
 };
 use shrink::JpegShrinker;
 use sqlite::SqliteLibrary;
-use usecases::{Budgets, Quotes, UseCases};
+use usecases::{Budgets, Quotes, SiteMaker, UseCases};
 use xai::{GrokPainter, GrokThinker};
 
 pub use choices::{Choice, Chosen, Paid, PainterChoice, Settings, ThinkerChoice};
@@ -68,6 +68,14 @@ pub struct Person {
 #[cfg(target_os = "macos")]
 pub fn keychain() -> Arc<dyn KeyStore> {
     Arc::new(keychain::Keychain)
+}
+
+/// The public site from the words and books in `examples`. Opens no library.
+pub fn site(examples: PathBuf) -> Arc<dyn MakeSite> {
+    Arc::new(SiteMaker {
+        showcase: Arc::new(ExampleFolder::new(examples)),
+        renderer: Arc::new(HtmlRenderer),
+    })
 }
 
 /// Fails if a choice cannot work here, such as a provider that exists only on
